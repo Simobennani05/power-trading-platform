@@ -1,6 +1,7 @@
 name: Trading and battery study
 
 # Phase 4: fundamentals, Strategies A and B and battery dispatch on real data.
+# Phase 5 adds the backtest report, Phase 6 a dashboard smoke test on the outputs.
 # Runs on demand and on PRs that touch the trading or optimisation code.
 on:
   workflow_dispatch:
@@ -11,6 +12,8 @@ on:
       - "src/powertrade/optimization/**"
       - "src/powertrade/backtest/**"
       - "src/powertrade/risk/**"
+      - "src/powertrade/visualization/**"
+      - "app/**"
       - "config/trading.yaml"
       - "config/backtest.yaml"
       - ".github/workflows/trading.yml"
@@ -39,7 +42,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt -r requirements-dev.txt
           pip install -e . --no-deps
       - name: Restore raw API cache
         uses: actions/cache/restore@v4
@@ -79,6 +82,11 @@ jobs:
         run: |
           python -m powertrade.backtest.run
           cat reports/backtest/report.md
+      # Every dashboard page must render on the real outputs without an error.
+      - name: Dashboard smoke test on real outputs
+        env:
+          POWERTRADE_DASHBOARD_REAL: "1"
+        run: pytest tests/visualization/test_app.py -k real_outputs -v -p no:cacheprovider
       - uses: actions/upload-artifact@v4
         if: always()
         with:

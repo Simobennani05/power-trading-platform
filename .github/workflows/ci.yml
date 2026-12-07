@@ -26,8 +26,8 @@ jobs:
           pip install -e . --no-deps
       - name: Ruff
         run: |
-          ruff check src tests scripts
-          ruff format --check src tests scripts
+          ruff check src tests scripts app
+          ruff format --check src tests scripts app
       - name: Mypy
         run: mypy
       - name: Unit tests
