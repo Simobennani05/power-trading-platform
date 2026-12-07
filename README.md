@@ -4,7 +4,8 @@ A research platform for the German (DE-LU) electricity market: market-data
 engineering, price forecasting, trading strategies, battery (BESS) dispatch
 optimisation, backtesting and risk analytics, with a Streamlit dashboard.
 
-> **Status: under construction.** Phase 2 (data engineering) is in progress.
+> **Status: under construction.** Phases 2 (data engineering) and 3
+> (price forecasting) are in place.
 > The full README with methodology and results arrives in the final phase.
 
 ## Quick start (data pipeline)
@@ -31,6 +32,17 @@ Outputs:
 
 See [docs/DATA.md](docs/DATA.md) for sources, publication times, units,
 the 15-minute market change and limitations.
+
+## Price forecasting
+
+```bash
+# needs the processed hourly data for 2018-12 to 2025-09 (see above)
+python -m powertrade.forecasting.experiment                    # all tasks and models
+python -m powertrade.forecasting.experiment --tasks day_ahead --models naive expert_arx lightgbm
+```
+
+Walk-forward evaluation with monthly refits, look-ahead checks on every
+feature, and Diebold-Mariano tests. See [docs/FORECASTING.md](docs/FORECASTING.md).
 
 ## Tests
 

@@ -1,0 +1,81 @@
+# Forecasting experiment configuration (Phase 3).
+#
+# Periods are local delivery days (Europe/Berlin), end exclusive. The main
+# study stays inside the hourly day-ahead MTU regime (until 2025-09-30):
+# after that date SMARD's hourly price is an average of four 15-minute prices.
+
+seed: 42
+
+periods:
+  train_start: "2019-01-01"
+  validation_start: "2023-01-01"   # walk-forward evaluated, used for model review only
+  test_start: "2024-01-01"         # final hold-out
+  end: "2025-10-01"
+
+# Refit every model at the start of each calendar month on all data whose
+# target value was public before that month's first forecast origin.
+refit: monthly
+
+tasks:
+  day_ahead:
+    description: >-
+      Next-day hourly prices. Origin D-1 12:00 Europe/Berlin (day-ahead gate
+      closure); 23/24/25 targets for delivery day D. The only tradeable horizon.
+    kind: day_ahead
+    include_res_forecasts: false
+  day_ahead_res_sensitivity:
+    description: >-
+      Sensitivity run: as day_ahead, plus day-ahead wind and solar forecasts,
+      which are published by D-1 18:00, i.e. after gate closure. Not tradeable
+      as specified; shows how much these forecasts would be worth.
+    kind: day_ahead
+    include_res_forecasts: true
+  next_hour:
+    description: >-
+      One hour ahead, rolling origin every hour. Statistical study: the price
+      series is treated as observed in real time.
+    kind: hours_ahead
+    horizon_hours: 1
+  next_24h:
+    description: >-
+      24 hours ahead, rolling origin every hour. Statistical study: the price
+      series is treated as observed in real time.
+    kind: hours_ahead
+    horizon_hours: 24
+
+models:
+  naive: {}
+  seasonal_naive: {}
+  linear:
+    alpha: 1.0
+  expert_arx: {}
+  random_forest:
+    n_estimators: 100
+    max_depth: 20
+    min_samples_leaf: 5
+    max_features: 0.5
+  lightgbm:
+    n_estimators: 600
+    learning_rate: 0.03
+    num_leaves: 63
+    min_child_samples: 40
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+  xgboost:
+    n_estimators: 600
+    learning_rate: 0.03
+    max_depth: 7
+    min_child_weight: 5
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+
+evaluation:
+  # MAPE is undefined near zero and for negative prices: only hours with
+  # |actual| above this threshold enter MAPE (reported with its row count).
+  mape_min_abs_price: 10.0
+  permutation_importance:
+    n_repeats: 5
+    max_rows: 5000
