@@ -141,3 +141,15 @@ def test_upsert_merges_new_values(cfg: PlatformConfig, tmp_path: Path) -> None:
         json.dumps(store.metadata("hour")["series"], sort_keys=True)
         == '{"a": {"source": "x"}, "b": {"source": "y"}}'
     )
+
+
+def test_upsert_merges_frames_with_different_time_units(tmp_path: Path) -> None:
+    """Regression: an index in seconds merged with one in microseconds became object dtype."""
+    store = ParquetStore(tmp_path)
+    idx = pd.date_range("2024-01-01", periods=4, freq="h", tz="UTC", name="timestamp_utc")
+    store.write(pd.DataFrame({"a": [1.0, 2, 3, 4]}, index=idx.as_unit("us")), "hour", {})
+    new = pd.DataFrame({"b": [9.0, 9]}, index=idx[2:].as_unit("s"))
+    store.upsert(new, "hour", {})
+    out = store.read("hour")
+    assert isinstance(out.index, pd.DatetimeIndex) and str(out.index.tz) == "UTC"
+    assert out["b"].notna().sum() == 2 and out["a"].notna().sum() == 4

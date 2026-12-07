@@ -39,7 +39,7 @@ jobs:
           pip install -r requirements.txt
           pip install -e . --no-deps
       - name: Restore raw API cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data/raw
           key: trading-raw-${{ hashFiles('config/default.yaml') }}-${{ github.run_id }}
@@ -59,6 +59,13 @@ jobs:
         run: |
           python -m powertrade.data.pipeline --start 2023-01-01 --series id_aep
           cat reports/data_quality/quality_quarterhour.csv
+      # Saved even if a later step fails, so a rerun skips the 12-minute download.
+      - name: Save raw API cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/raw
+          key: trading-raw-${{ hashFiles('config/default.yaml') }}-${{ github.run_id }}
       - name: Day-ahead forecasts (walk-forward, Phase 3 settings)
         run: |
           python -m powertrade.forecasting.experiment --tasks day_ahead \
