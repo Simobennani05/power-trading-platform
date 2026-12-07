@@ -1,0 +1,19 @@
+# Backtest and risk configuration (Phase 5). Strategy parameters, costs and
+# battery assumptions come from config/trading.yaml.
+
+periods:
+  # Hourly-MTU hold-out (Phase 3 test period) and the 15-minute regime.
+  main_start: "2024-01-01"
+  main_end: "2025-10-01"          # exclusive
+  quarter_hour_start: "2025-10-01"
+  quarter_hour_end: null          # null: last complete day in the data
+
+# Capital base for the battery's percentage return. 500 EUR/kWh is the midpoint
+# of the 400-600 EUR/kWh range for large-scale battery storage in 2024 in
+# Fraunhofer ISE, "Levelized Cost of Electricity - Renewable Energy
+# Technologies" (July 2024), Table 1. It is a capex assumption for a battery
+# alongside utility PV, not a quote for this system.
+battery_capex_eur_per_kwh: 500.0
+
+report:
+  worst_days: 10

@@ -1,0 +1,170 @@
+"""Unified engine: point-in-time views, look-ahead corruption, consistency with Phase 4.
+
+All data here are synthetic test inputs, not market data.
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime as dt
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from powertrade.backtest.engine import run_backtest
+from powertrade.backtest.market import MarketData
+from powertrade.backtest.run import build_market
+from powertrade.backtest.strategies import BatteryDispatch, DoNothing, ShapeTrade, SpreadTrade
+from powertrade.config import PlatformConfig
+from powertrade.data.availability import day_ahead_decision_time
+from powertrade.optimization.battery import BatteryParams
+from powertrade.optimization.dispatch import run_dispatch
+from powertrade.trading import strategy_a
+from powertrade.trading.costs import CostModel
+from powertrade.trading.strategy_a import ShapeTradeParams
+from powertrade.trading.strategy_b import SpreadTradeParams
+
+TZ = "Europe/Berlin"
+COSTS = CostModel(exchange_fee_eur_mwh=0.1, bid_ask_haircut_eur_mwh=0.25, slippage_eur_mwh=1.0)
+BAT = BatteryParams(10, 20, 0.938, 0.938, 0.05, 0.95, 0.5, 2.0, 5.0)
+QH_START = dt.date(2025, 10, 1)
+
+
+def synthetic_frames(start: str = "2025-05-01", days: int = 170, seed: int = 0):  # type: ignore[no-untyped-def]
+    s = pd.Timestamp(start).tz_localize(TZ)
+    qidx = pd.date_range(s, s + pd.DateOffset(days=days), freq="15min", inclusive="left")
+    qidx = qidx.tz_convert("UTC").rename("timestamp_utc")
+    rng = np.random.default_rng(seed)
+    hour = qidx.tz_convert(TZ).hour.to_numpy()
+    base = 80 + 30 * np.sin(2 * np.pi * (hour - 6) / 24)
+    hourly_noise = np.repeat(rng.normal(0, 12, len(qidx) // 4), 4)
+    regime_qh = np.asarray(qidx.tz_convert(TZ).date) >= QH_START
+    price = base + hourly_noise + np.where(regime_qh, rng.normal(0, 6, len(qidx)), 0.0)
+    qh = pd.DataFrame(
+        {
+            "price_da": price,
+            "id_aep": price + rng.normal(1.5, 9, len(qidx)),
+            "load_forecast": 50_000 + rng.normal(0, 800, len(qidx)),
+        },
+        index=qidx,
+    )
+    hourly = qh.groupby(qidx.floor("h")).mean()
+    hourly.index.name = "timestamp_utc"
+    origin = [
+        day_ahead_decision_time(d, TZ) for d in pd.DatetimeIndex(hourly.index).tz_convert(TZ).date
+    ]
+    preds = pd.DataFrame(
+        {
+            "actual": hourly["price_da"],
+            "origin_utc": origin,
+            "xgboost": hourly["price_da"] + rng.normal(0, 10, len(hourly)),
+        },
+        index=hourly.index,
+    )
+    return hourly, qh, preds
+
+
+def corrupt_after(market: MarketData, instant: pd.Timestamp, seed: int = 99) -> MarketData:
+    """Copy of ``market`` where every value published after ``instant`` is garbage."""
+    out = copy.deepcopy(market)
+    rng = np.random.default_rng(seed)
+    cut = instant.as_unit("ns").value
+    for entry in out._series.values():
+        late = entry.published_ns > cut
+        vals = entry.values.to_numpy(copy=True)
+        vals[late] = rng.normal(0, 1e4, late.sum())
+        entry.values = pd.Series(vals, index=entry.values.index, name=entry.values.name)
+    return out
+
+
+@pytest.fixture(scope="module")
+def data(cfg_module: PlatformConfig):  # type: ignore[no-untyped-def]
+    hourly, qh, preds = synthetic_frames()
+    return hourly, qh, preds, build_market(cfg_module, hourly, qh, preds)
+
+
+@pytest.fixture(scope="module")
+def cfg_module() -> PlatformConfig:
+    from powertrade.config import load_config  # noqa: PLC0415
+
+    return load_config()
+
+
+def test_view_serves_only_published_values(data) -> None:  # type: ignore[no-untyped-def]
+    *_, market = data
+    day = dt.date(2025, 7, 10)
+    view = market.as_of(day_ahead_decision_time(day, TZ))
+    prices = view.get("price_da_h")
+    last_local_day = pd.DatetimeIndex(prices.index).max().tz_convert(TZ).date()
+    assert last_local_day == day - dt.timedelta(days=1)  # D-1 published at D-2 13:00
+    spreads = view.get("id_aep_q")
+    assert pd.DatetimeIndex(spreads.index).max().tz_convert(TZ).date() == day - dt.timedelta(days=2)
+    fc = view.get("fc:xgboost")
+    assert pd.DatetimeIndex(fc.index).max().tz_convert(TZ).date() == day
+
+
+def _strategies() -> list:  # type: ignore[type-arg]
+    a = ShapeTradeParams(k=4, threshold_eur_mwh=5.0, position_mw=10.0)
+    b = SpreadTradeParams(threshold_eur_mwh=2.0, position_mw=10.0)
+    return [
+        ShapeTrade("A", "fc:xgboost", a, COSTS),
+        SpreadTrade("B_mean", "seasonal_mean", b, COSTS, QH_START),
+        SpreadTrade("B_ridge", "ridge", b, COSTS, QH_START, min_train_days=40),
+        BatteryDispatch("bess_daily", "forecast_daily", BAT, "fc:xgboost"),
+        BatteryDispatch("bess_roll", "rolling_horizon", BAT, "fc:xgboost"),
+        BatteryDispatch("bess_qh", "rolling_horizon", BAT, "naive_d1", "price_da_q", 15),
+    ]
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_decisions_ignore_everything_published_after_gate_closure(data, index: int) -> None:  # type: ignore[no-untyped-def]
+    *_, market = data
+    strategy = _strategies()[index]
+    day = dt.date(2025, 10, 7) if index == 5 else dt.date(2025, 8, 3)
+    instant = day_ahead_decision_time(day, TZ)
+    clean = strategy.decide(day, market.as_of(instant))
+    strategy.reset()
+    dirty = strategy.decide(day, corrupt_after(market, instant).as_of(instant))
+    pd.testing.assert_frame_equal(clean.positions, dirty.positions)
+    assert len(clean.positions) > 0
+
+
+def test_engine_matches_phase4_strategy_a_and_battery(data) -> None:  # type: ignore[no-untyped-def]
+    hourly, _, preds, market = data
+    days = [dt.date(2025, 6, 1) + dt.timedelta(days=i) for i in range(30)]
+    params = ShapeTradeParams(k=4, threshold_eur_mwh=5.0, position_mw=10.0)
+    res = run_backtest(ShapeTrade("A", "fc:xgboost", params, COSTS), market, days)
+    ref, _ = strategy_a.shape_trade(preds["xgboost"], hourly["price_da"], params, COSTS, TZ)
+    ref = ref.loc[days]
+    assert np.allclose(res.daily["pnl_eur"].to_numpy(), ref["pnl_eur"].to_numpy())
+
+    eng = run_backtest(BatteryDispatch("b", "forecast_daily", BAT, "fc:xgboost"), market, days)
+    old = run_dispatch("forecast_daily", hourly["price_da"], preds["xgboost"], BAT, days, TZ)
+    assert np.allclose(eng.daily["pnl_eur"].to_numpy(), old.daily["pnl_eur"].to_numpy())
+
+
+def test_perfect_foresight_and_do_nothing(data) -> None:  # type: ignore[no-untyped-def]
+    *_, market = data
+    days = [dt.date(2025, 6, 1) + dt.timedelta(days=i) for i in range(10)]
+    pf = run_backtest(BatteryDispatch("pf", "perfect_foresight", BAT, "price_da_h"), market, days)
+    fc = run_backtest(BatteryDispatch("fc", "forecast_daily", BAT, "fc:xgboost"), market, days)
+    assert pf.perfect_foresight and not fc.perfect_foresight
+    assert (pf.daily["pnl_eur"] >= fc.daily["pnl_eur"] - 1e-6).all()
+    nothing = run_backtest(DoNothing(), market, days)
+    assert (nothing.daily["pnl_eur"] == 0).all()
+
+
+def test_missing_realised_prices_skip_the_day(data) -> None:  # type: ignore[no-untyped-def]
+    hourly, qh, preds, _ = data
+    hourly = hourly.copy()
+    gap_day = dt.date(2025, 6, 5)
+    local = pd.DatetimeIndex(hourly.index).tz_convert(TZ)
+    hourly.loc[(local.date == gap_day) & (local.hour == 3), "price_da"] = np.nan
+    from powertrade.config import load_config  # noqa: PLC0415
+
+    market = build_market(load_config(), hourly, qh, preds)
+    days = [dt.date(2025, 6, 4), gap_day, dt.date(2025, 6, 6)]
+    res = run_backtest(BatteryDispatch("b", "forecast_daily", BAT, "fc:xgboost"), market, days)
+    assert list(res.skipped) == [gap_day]
+    assert len(res.daily) == 2

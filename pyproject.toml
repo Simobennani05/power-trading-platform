@@ -41,6 +41,7 @@ dev = [
 powertrade-data = "powertrade.data.pipeline:main"
 powertrade-forecast = "powertrade.forecasting.experiment:main"
 powertrade-trading = "powertrade.trading.experiment:main"
+powertrade-backtest = "powertrade.backtest.run:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

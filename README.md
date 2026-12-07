@@ -4,8 +4,8 @@ A research platform for the German (DE-LU) electricity market: market-data
 engineering, price forecasting, trading strategies, battery (BESS) dispatch
 optimisation, backtesting and risk analytics, with a Streamlit dashboard.
 
-> **Status: under construction.** Phases 2 (data engineering), 3 (price
-> forecasting) and 4 (trading strategies and battery dispatch) are in place.
+> **Status: under construction.** Phases 2 to 5 (data, forecasting, trading and
+> battery dispatch, backtest engine and risk) are in place.
 > The full README with methodology and results arrives in the final phase.
 
 ## Quick start (data pipeline)
@@ -55,6 +55,17 @@ Strategy A (energy-neutral day-ahead shape trade), Strategy B (day-ahead vs
 intraday ID-AEP spread) and a battery MILP (PuLP + HiGHS) with perfect-foresight,
 forecast-driven, rolling-horizon and heuristic modes. See
 [docs/TRADING.md](docs/TRADING.md).
+
+## Backtest and risk report
+
+```bash
+python -m powertrade.backtest.run      # writes reports/backtest/report.md
+```
+
+One day-by-day engine for every strategy, with a point-in-time data view
+that only serves values published before gate closure, plus VaR, Expected
+Shortfall, drawdown, Sharpe, Sortino and exposure. See
+[docs/BACKTEST.md](docs/BACKTEST.md).
 
 ## Tests
 

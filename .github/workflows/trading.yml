@@ -9,7 +9,10 @@ on:
       - "src/powertrade/analysis/**"
       - "src/powertrade/trading/**"
       - "src/powertrade/optimization/**"
+      - "src/powertrade/backtest/**"
+      - "src/powertrade/risk/**"
       - "config/trading.yaml"
+      - "config/backtest.yaml"
       - ".github/workflows/trading.yml"
 
 permissions:
@@ -72,12 +75,17 @@ jobs:
             --models naive seasonal_naive expert_arx xgboost --no-save-models
       - name: Trading and battery study
         run: python -m powertrade.trading.experiment
+      - name: Backtest engine and risk report
+        run: |
+          python -m powertrade.backtest.run
+          cat reports/backtest/report.md
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: trading-study
           path: |
             reports/trading/
+            reports/backtest/
             reports/forecasting/day_ahead/metrics.csv
             reports/data_quality/
           retention-days: 30
