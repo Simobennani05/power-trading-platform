@@ -302,6 +302,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "rmae_vs_seasonal_naive",
         ]
         print(summary[cols].round(3).to_string(index=False))
+        for name in tasks:
+            dm_path = report_root / name / "dm_test.csv"
+            if dm_path.exists():
+                print(f"\nDiebold-Mariano, test period, {name}")
+                print(pd.read_csv(dm_path).round(4).to_string(index=False))
     return 0
 
 

@@ -92,6 +92,11 @@ jobs:
     needs: forecast
     if: always()
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pandas
+        run: pip install pandas==3.1.2
       - uses: actions/download-artifact@v4
         with:
           pattern: forecast-*
