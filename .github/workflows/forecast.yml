@@ -1,0 +1,122 @@
+name: Forecasting experiment
+
+# Phase 3: walk-forward price forecasting on real SMARD data.
+# Runs on demand and on PRs that touch the forecasting code or its config.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/powertrade/features/**"
+      - "src/powertrade/forecasting/**"
+      - "config/forecasting.yaml"
+      - ".github/workflows/forecast.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forecast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  data:
+    name: Download study data (SMARD)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e . --no-deps
+      - name: Restore raw API cache
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: smard-raw-${{ hashFiles('config/default.yaml') }}-2025-10
+          restore-keys: smard-raw-
+      # Starts in December 2018 so the 7-day price lags exist for 2019-01-01.
+      # Ends 2025-10-01: hourly DA auction only (the 15-minute MTU regime is excluded).
+      - name: Download, clean and validate
+        run: |
+          python -m powertrade.data.pipeline --start 2018-12-01 --end 2025-10-01 \
+            --series price_da load_forecast residual_load \
+                     wind_onshore_forecast wind_offshore_forecast solar_forecast
+          cat reports/data_quality/quality_hour.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: processed-data
+          path: |
+            data/processed/
+            reports/data_quality/
+          retention-days: 7
+
+  forecast:
+    name: Walk-forward ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    needs: data
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [day_ahead, day_ahead_res_sensitivity, next_hour, next_24h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e . --no-deps
+      - uses: actions/download-artifact@v4
+        with:
+          name: processed-data
+      - name: Run experiment
+        run: python -m powertrade.forecasting.experiment --tasks ${{ matrix.task }} --no-save-models
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forecast-${{ matrix.task }}
+          path: reports/forecasting/${{ matrix.task }}/
+          retention-days: 30
+
+  summary:
+    name: Metrics summary
+    runs-on: ubuntu-latest
+    needs: forecast
+    if: always()
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: forecast-*
+          path: results
+      - name: Print metrics and Diebold-Mariano tests
+        run: |
+          python - <<'EOF'
+          import glob
+          import pandas as pd
+
+          pd.set_option("display.width", 250)
+          pd.set_option("display.max_columns", 30)
+          pd.set_option("display.max_rows", 500)
+          frames = [pd.read_csv(p) for p in sorted(glob.glob("results/*/metrics.csv"))]
+          if not frames:
+              raise SystemExit("no metrics produced")
+          m = pd.concat(frames, ignore_index=True)
+          m.to_csv("results/metrics_summary.csv", index=False)
+          print(m.round(3).to_string(index=False))
+          for p in sorted(glob.glob("results/*/dm_test.csv")):
+              print("\n" + p)
+              print(pd.read_csv(p).round(4).to_string(index=False))
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forecast-summary
+          path: results/
+          retention-days: 30

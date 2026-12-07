@@ -1,6 +1,5 @@
 # Runtime dependencies (pinned for reproducibility; Phase 2: data layer).
-# Later phases add statsmodels, scikit-learn, lightgbm, xgboost, pulp, highspy,
-# plotly and streamlit.
+# Phase 3 adds the forecasting stack; later phases add pulp, highspy, plotly, streamlit.
 numpy==2.5.5
 pandas==3.1.2
 pyarrow==26.0.1
@@ -9,3 +8,8 @@ pydantic==2.14.4
 PyYAML==6.0.4
 python-dotenv==1.2.4
 holidays==0.110
+scipy==1.18.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+xgboost==3.4.1
+joblib==1.6.0

@@ -17,6 +17,11 @@ dependencies = [
     "PyYAML>=6.0",
     "python-dotenv>=1.0",
     "holidays>=0.50",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+    "lightgbm>=4.3",
+    "xgboost>=2.0",
+    "joblib>=1.3",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +37,7 @@ dev = [
 
 [project.scripts]
 powertrade-data = "powertrade.data.pipeline:main"
+powertrade-forecast = "powertrade.forecasting.experiment:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -53,10 +59,12 @@ src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "PL", "RUF"]
-ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0912", "PLR0915"]
+# N803/N806: `X` for a design matrix is the scikit-learn convention.
+ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0912", "PLR0915", "N803", "N806"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["PLR2004", "S101"]
+"tests/**" = ["PLR2004", "S101", "RUF012"]
+"src/powertrade/forecasting/ml_models.py" = ["PLC0415"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -66,5 +74,5 @@ packages = ["powertrade"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["holidays.*", "pyarrow.*"]
+module = ["holidays.*", "pyarrow.*", "sklearn.*", "lightgbm.*", "xgboost.*", "joblib.*", "scipy.*"]
 ignore_missing_imports = true
