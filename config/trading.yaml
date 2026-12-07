@@ -1,0 +1,48 @@
+# Trading and optimisation configuration (Phase 4).
+#
+# Every number below is an assumption of this study, not market data. Change
+# them here; results record the values they were run with.
+
+periods:
+  # Out-of-sample test period of the Phase 3 forecasts (hourly MTU regime).
+  test_start: "2024-01-01"
+  test_end: "2025-10-01"          # exclusive
+  # Second, shorter study in the 15-minute regime (battery and spreads).
+  quarter_hour_start: "2025-10-01"
+  quarter_hour_end: null          # null: up to the last complete day in the data
+
+forecasts:
+  predictions: reports/forecasting/day_ahead/predictions.parquet
+  models: [xgboost, expert_arx, seasonal_naive]
+  primary: xgboost                # drives the battery's forecast-based modes
+
+costs:
+  # Assumed all-in exchange and clearing fee per MWh and leg (placeholder;
+  # check against the current EPEX SPOT / ECC price list before relying on it).
+  exchange_fee_eur_mwh: 0.10
+  # Assumed haircut for not trading exactly at the clearing price.
+  bid_ask_haircut_eur_mwh: 0.25
+  # Assumed slippage when closing at the intraday index (Strategy B only).
+  slippage_eur_mwh: 1.00
+
+strategy_a:
+  k: 4                            # hours bought and hours sold per day
+  threshold_eur_mwh: 5.0          # required forecast spread above round-trip cost
+  position_mw: 10.0
+
+strategy_b:
+  threshold_eur_mwh: 2.0
+  position_mw: 10.0
+  ridge_alpha: 10.0
+  min_train_days: 90
+
+battery:
+  power_mw: 10.0
+  energy_mwh: 20.0                # 2-hour battery
+  eta_charge: 0.938               # 0.938^2 = 0.88 round-trip efficiency (assumption)
+  eta_discharge: 0.938
+  soc_min: 0.05
+  soc_max: 0.95
+  soc_target: 0.5
+  max_cycles_per_day: 2.0
+  degradation_eur_per_mwh: 5.0    # per MWh discharged (assumption)
