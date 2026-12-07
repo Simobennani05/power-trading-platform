@@ -96,9 +96,7 @@ class ParquetStore:
         return self.write(merged, resolution, merged_meta)
 
 
-def _with_unit(
-    frame: pd.DataFrame, unit: Literal["s", "ms", "us", "ns"] = "us"
-) -> pd.DataFrame:
+def _with_unit(frame: pd.DataFrame, unit: Literal["s", "ms", "us", "ns"] = "us") -> pd.DataFrame:
     """Same frame with its DatetimeIndex in ``unit`` (Parquet stores microseconds)."""
     if isinstance(frame.index, pd.DatetimeIndex) and frame.index.unit != unit:
         return frame.set_axis(frame.index.as_unit(unit), axis=0)
