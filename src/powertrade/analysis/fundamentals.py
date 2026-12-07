@@ -62,9 +62,10 @@ def merit_order_slope(
     hourly: pd.DataFrame, price: str = "price_da", driver: str = "residual_load", tz: str = BERLIN
 ) -> pd.DataFrame:
     """OLS slope of price on residual load (EUR/MWh per GW), by year."""
-    local = pd.DatetimeIndex(hourly.index).tz_convert(tz)
+    data = hourly[[price, driver]].dropna()
+    local = pd.DatetimeIndex(data.index).tz_convert(tz)
     rows = {}
-    for year, grp in hourly[[price, driver]].dropna().groupby(local.year):
+    for year, grp in data.groupby(local.year):
         x = grp[driver].to_numpy() / 1000.0
         y = grp[price].to_numpy()
         if len(x) < 2 or np.std(x) == 0:

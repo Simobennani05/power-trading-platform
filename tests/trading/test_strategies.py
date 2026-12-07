@@ -181,3 +181,18 @@ def test_experiment_runs_end_to_end_on_synthetic_inputs(
     assert set(bat["study"]) == {"hourly_mtu_test", "quarter_hour_mtu"}
     run_fundamentals(hourly, qh, tcfg, TZ, tmp_path / "f")
     assert (tmp_path / "f" / "price_statistics.csv").exists()
+
+
+def test_previous_day_forecast_handles_autumn_dst_and_merit_slope_handles_gaps() -> None:
+    """Regressions found in the real-data run: 25-hour day shift and NaN rows."""
+    idx = local_range("2025-10-25", 3, "15min")
+    price = pd.Series(np.arange(len(idx), dtype=float), index=idx)
+    naive = previous_day_forecast(price, TZ)
+    assert naive.notna().sum() > 0
+    hourly = pd.DataFrame(
+        {"price_da": np.arange(48.0), "residual_load": np.arange(48.0) * 1000},
+        index=local_range("2024-01-01", 2, "h"),
+    )
+    hourly.iloc[3:6, 1] = np.nan
+    slope = fundamentals.merit_order_slope(hourly, tz=TZ)
+    assert slope.loc[2024, "n"] == 45

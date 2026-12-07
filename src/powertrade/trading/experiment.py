@@ -130,11 +130,12 @@ def _complete_days(series: pd.Series, tz: str) -> list[dt.date]:
 
 def previous_day_forecast(price: pd.Series, tz: str) -> pd.Series:
     """Naive forecast: same local time on D-1 (public at D-2 13:00, before D-1 12:00)."""
-    local = pd.DatetimeIndex(price.index).tz_convert(tz)
-    by_local = pd.Series(price.to_numpy(), index=local)
-    by_local = by_local[~by_local.index.duplicated()]
-    shifted_keys = local - pd.DateOffset(days=1)  # wall-clock shift in local time
-    values = by_local.reindex(shifted_keys).to_numpy()
+    # Work on naive wall-clock times so that DST days shift cleanly; on the
+    # repeated autumn hour the first occurrence is used.
+    wall = pd.DatetimeIndex(price.index).tz_convert(tz).tz_localize(None)
+    by_wall = pd.Series(price.to_numpy(), index=wall)
+    by_wall = by_wall[~by_wall.index.duplicated()]
+    values = by_wall.reindex(wall - pd.Timedelta(days=1)).to_numpy()
     return pd.Series(values, index=price.index, name="naive_d1")
 
 
