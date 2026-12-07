@@ -1,0 +1,270 @@
+# powertrade default configuration.
+#
+# Every physical, market and data assumption lives here and is validated by
+# powertrade.config.models. Units are part of the key names.
+#
+# Data attribution: Bundesnetzagentur | SMARD.de (CC BY 4.0);
+# Energy-Charts / Fraunhofer ISE (CC BY 4.0 unless stated);
+# Netztransparenz.de (German TSOs).
+
+market:
+  timezone: Europe/Berlin
+  bidding_zone: DE-LU
+  # First delivery day of the DE-LU bidding zone (split from DE-AT-LU).
+  zone_start: "2018-10-01"
+  # First delivery day with 15-minute day-ahead products (SDAC 15-min MTU).
+  quarter_hour_mtu_start: "2025-10-01"
+  # Plausibility envelope for validation only (EUR/MWh). Values outside are
+  # reported, never clipped or removed.
+  price_floor_eur_mwh: -500.0
+  price_cap_eur_mwh: 5000.0
+
+storage:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  reports_dir: reports
+
+http:
+  timeout_s: 30.0
+  max_retries: 4
+  backoff_base_s: 1.0
+  min_interval_s: 0.25
+  user_agent: "powertrade-research/0.1 (+https://github.com/Simobennani05/power-trading-platform)"
+
+cache:
+  # A raw chunk whose data ends more than this many days ago is treated as
+  # final and is not re-downloaded unless --refresh is given.
+  final_after_days: 14
+  # Non-final chunks and index files are re-downloaded when older than this.
+  max_age_hours: 6.0
+
+sources:
+  smard:
+    base_url: https://www.smard.de/app/chart_data
+  energy_charts:
+    base_url: https://api.energy-charts.info
+  netztransparenz:
+    base_url: https://ds.netztransparenz.de/api/v1/data
+    token_url: https://identity.netztransparenz.de/users/connect/token
+    # Documented limit: at most 2 requests per second per IP.
+    min_interval_s: 0.6
+
+# Publication rules ("when could a trader have seen this value?").
+# delivery_day_offset: published at local `time` on (delivery day + offset_days).
+availability_rules:
+  day_ahead_auction:      {kind: delivery_day_offset, offset_days: -1, time: "13:00"}
+  load_forecast_da:       {kind: delivery_day_offset, offset_days: -1, time: "10:00"}
+  res_forecast_da:        {kind: delivery_day_offset, offset_days: -1, time: "18:00"}
+  actual_conservative:    {kind: delivery_day_offset, offset_days: 1, time: "12:00"}
+  intraday_index:         {kind: delivery_day_offset, offset_days: 1, time: "12:00"}
+
+# Series catalogue. `quantity`:
+#   price  -> EUR/MWh, kept as is
+#   energy -> SMARD serves MWh per interval; cleaned to mean MW
+#   power  -> mean power; Energy-Charts cross-border values arrive in GW -> MW
+series:
+  price_da:
+    description: Day-ahead price, DE-LU bidding zone (SDAC via SMARD)
+    source: smard
+    smard_id: 4169
+    region: DE-LU
+    quantity: price
+    nature: actual
+    availability: day_ahead_auction
+    start: "2018-10-01"
+    fallback: {source: energy_charts, endpoint: price, key: DE-LU}
+  load:
+    description: Grid load (Netzlast), Germany
+    source: smard
+    smard_id: 410
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Load}
+  residual_load:
+    description: Residual load (load minus wind and solar), Germany
+    source: smard
+    smard_id: 4359
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    fallback: {source: energy_charts, endpoint: public_power, key: Residual load}
+  wind_onshore:
+    description: Wind onshore generation, Germany
+    source: smard
+    smard_id: 4067
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Wind onshore}
+  wind_offshore:
+    description: Wind offshore generation, Germany
+    source: smard
+    smard_id: 1225
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Wind offshore}
+  solar:
+    description: Solar PV generation, Germany
+    source: smard
+    smard_id: 4068
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Solar}
+  lignite:
+    description: Lignite generation, Germany
+    source: smard
+    smard_id: 1223
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Fossil brown coal / lignite}
+  hard_coal:
+    description: Hard coal generation, Germany
+    source: smard
+    smard_id: 4069
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Fossil hard coal}
+  gas:
+    description: Natural gas generation, Germany
+    source: smard
+    smard_id: 4071
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Fossil gas}
+  nuclear:
+    description: Nuclear generation, Germany (last units closed 2023-04-15)
+    source: smard
+    smard_id: 1224
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    end: "2023-04-16"
+  hydro:
+    description: Hydro generation, Germany
+    source: smard
+    smard_id: 1226
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+  biomass:
+    description: Biomass generation, Germany
+    source: smard
+    smard_id: 4066
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+    fallback: {source: energy_charts, endpoint: public_power, key: Biomass}
+  other_conventional:
+    description: Other conventional generation, Germany
+    source: smard
+    smard_id: 1227
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+  other_renewables:
+    description: Other renewable generation, Germany
+    source: smard
+    smard_id: 1228
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+  pumped_storage:
+    description: Pumped-storage generation, Germany
+    source: smard
+    smard_id: 4070
+    region: DE
+    quantity: energy
+    nature: actual
+    availability: actual_conservative
+    min_value: 0.0
+  load_forecast:
+    description: Day-ahead forecast of grid load, Germany
+    source: smard
+    smard_id: 411
+    region: DE
+    quantity: energy
+    nature: forecast
+    availability: load_forecast_da
+    min_value: 0.0
+  wind_onshore_forecast:
+    description: Day-ahead forecast of wind onshore generation, Germany
+    source: smard
+    smard_id: 123
+    region: DE
+    quantity: energy
+    nature: forecast
+    availability: res_forecast_da
+    min_value: 0.0
+  wind_offshore_forecast:
+    description: Day-ahead forecast of wind offshore generation, Germany
+    source: smard
+    smard_id: 3791
+    region: DE
+    quantity: energy
+    nature: forecast
+    availability: res_forecast_da
+    min_value: 0.0
+  solar_forecast:
+    description: Day-ahead forecast of solar generation, Germany
+    source: smard
+    smard_id: 125
+    region: DE
+    quantity: energy
+    nature: forecast
+    availability: res_forecast_da
+    min_value: 0.0
+  net_import_commercial:
+    description: Net scheduled commercial exchange of Germany, all borders (positive = net import)
+    source: energy_charts
+    endpoint: cbet
+    key: sum
+    quantity: power
+    nature: actual
+    availability: actual_conservative
+  net_import_physical:
+    description: Net cross-border physical flow of Germany, all borders (positive = net import)
+    source: energy_charts
+    endpoint: cbpf
+    key: sum
+    quantity: power
+    nature: actual
+    availability: actual_conservative
+  id_aep:
+    description: ID-AEP, volume-weighted index of continuous intraday trades (German TSOs)
+    source: netztransparenz
+    endpoint: IdAep
+    quantity: price
+    nature: actual
+    availability: intraday_index
+    optional: true   # needs NTP_CLIENT_ID / NTP_CLIENT_SECRET
