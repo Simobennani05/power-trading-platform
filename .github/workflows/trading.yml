@@ -1,0 +1,83 @@
+name: Trading and battery study
+
+# Phase 4: fundamentals, Strategies A and B and battery dispatch on real data.
+# Runs on demand and on PRs that touch the trading or optimisation code.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/powertrade/analysis/**"
+      - "src/powertrade/trading/**"
+      - "src/powertrade/optimization/**"
+      - "config/trading.yaml"
+      - ".github/workflows/trading.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trading-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  study:
+    name: Real-data trading study
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      NTP_CLIENT_ID: ${{ secrets.NTP_CLIENT_ID }}
+      NTP_CLIENT_SECRET: ${{ secrets.NTP_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e . --no-deps
+      - name: Restore raw API cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/raw
+          key: trading-raw-${{ hashFiles('config/default.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            trading-raw-${{ hashFiles('config/default.yaml') }}-
+            trading-raw-
+      # Up to today: the 15-minute regime study needs the latest complete days.
+      - name: Download SMARD series
+        run: |
+          python -m powertrade.data.pipeline --start 2018-12-01 \
+            --series price_da load_forecast residual_load load \
+                     wind_onshore wind_offshore solar
+          cat reports/data_quality/quality_hour.csv
+      # The API answers HTTP 400 for 2018 months. Strategy B starts in 2024 and its
+      # ridge model needs 90 training days, so 2023 onward is enough.
+      - name: Download ID-AEP (Netztransparenz)
+        run: |
+          python -m powertrade.data.pipeline --start 2023-01-01 --series id_aep
+          cat reports/data_quality/quality_quarterhour.csv
+      # Saved even if a later step fails, so a rerun skips the 12-minute download.
+      - name: Save raw API cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/raw
+          key: trading-raw-${{ hashFiles('config/default.yaml') }}-${{ github.run_id }}
+      - name: Day-ahead forecasts (walk-forward, Phase 3 settings)
+        run: |
+          python -m powertrade.forecasting.experiment --tasks day_ahead \
+            --models naive seasonal_naive expert_arx xgboost --no-save-models
+      - name: Trading and battery study
+        run: python -m powertrade.trading.experiment
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trading-study
+          path: |
+            reports/trading/
+            reports/forecasting/day_ahead/metrics.csv
+            reports/data_quality/
+          retention-days: 30

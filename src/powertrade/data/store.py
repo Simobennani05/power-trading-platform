@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 import pyarrow as pa
@@ -64,6 +64,7 @@ class ParquetStore:
         """Write a dataset atomically with embedded metadata."""
         if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
             raise ValueError("frame must have a tz-aware DatetimeIndex")
+        frame = _with_unit(frame)
         if frame.index.has_duplicates:
             raise ValueError("frame index has duplicate timestamps")
         self.root.mkdir(parents=True, exist_ok=True)
@@ -86,8 +87,17 @@ class ParquetStore:
         if not self.exists(resolution):
             return self.write(frame, resolution, metadata)
         old = self.read(resolution)
-        merged = frame.combine_first(old)
+        # Align the time unit first: frames built from different sources can
+        # carry s, us or ns resolution, and pandas then merges into an object index.
+        merged = _with_unit(frame).combine_first(_with_unit(old))
         old_meta = self.metadata(resolution)
         series_meta = {**old_meta.get("series", {}), **metadata.get("series", {})}
         merged_meta = {**old_meta, **metadata, "series": series_meta}
         return self.write(merged, resolution, merged_meta)
+
+
+def _with_unit(frame: pd.DataFrame, unit: Literal["s", "ms", "us", "ns"] = "us") -> pd.DataFrame:
+    """Same frame with its DatetimeIndex in ``unit`` (Parquet stores microseconds)."""
+    if isinstance(frame.index, pd.DatetimeIndex) and frame.index.unit != unit:
+        return frame.set_axis(frame.index.as_unit(unit), axis=0)
+    return frame
