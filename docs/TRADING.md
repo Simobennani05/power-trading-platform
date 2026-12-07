@@ -111,5 +111,7 @@ the day-ahead forecasts, runs the study and prints every table.
   Check them against current price lists and asset data before relying on them.
 * SMARD stores the final vintage of each forecast, and ID-AEP is an index, not
   a fill.
+* ID-AEP is downloaded from 2023-01-01. The Netztransparenz API returned HTTP 400
+  for a 2018 month, and the exact start of its history was not determined.
 * Risk metrics (VaR, drawdown, Sharpe and others) and the unified backtest
   engine come in Phase 5.

@@ -53,9 +53,11 @@ jobs:
             --series price_da load_forecast residual_load load \
                      wind_onshore wind_offshore solar
           cat reports/data_quality/quality_hour.csv
+      # The API answers HTTP 400 for 2018 months. Strategy B starts in 2024 and its
+      # ridge model needs 90 training days, so 2023 onward is enough.
       - name: Download ID-AEP (Netztransparenz)
         run: |
-          python -m powertrade.data.pipeline --start 2018-12-01 --series id_aep
+          python -m powertrade.data.pipeline --start 2023-01-01 --series id_aep
           cat reports/data_quality/quality_quarterhour.csv
       - name: Day-ahead forecasts (walk-forward, Phase 3 settings)
         run: |
