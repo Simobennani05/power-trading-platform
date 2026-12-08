@@ -21,8 +21,70 @@ repository's GitHub workflows (the runs are linked in
 * **Perfect foresight**: realised prices used as the signal. An upper bound
   that cannot be traded, reported only for scale.
 
+## Read before using these results
+
+This is a research study of forecasting and dispatch, not an investment case.
+Four things limit what the numbers mean.
+
+**1. The battery's Sharpe ratio is not a useful number.** The daily Sharpe of
+the forecast-driven battery is about 25 (daily P&L × √365, every one of the 639
+test days included, out of sample). It is high because a battery trading
+day-ahead spreads almost never loses money on a day, not because the asset is
+a good investment. Daily revenue is also seasonal and autocorrelated, so the
+√365 scaling overstates it; on calendar-month totals the ratio is about 9,
+still high for the same reason. The relevant risk is that the asset does not
+earn back its capital. So the headline battery measures here are:
+
+| Battery, hourly products, 639 days | EUR per MW and year | Return on capex | Share of yearly capital charge covered |
+|---|---:|---:|---:|
+| Rolling horizon, XGBoost | 67,628 | 6.8 % | 0.62 |
+| Daily, XGBoost | 63,033 | 6.3 % | 0.57 |
+| Perfect foresight, rolling (bound) | 74,056 | 7.4 % | 0.67 |
+
+Capex is assumed at 500 EUR/kWh (EUR 10 million for 10 MW / 20 MWh). The
+capital charge is capex × annuity factor at 7 % WACC over 15 years, about 11 %
+of capex a year (both are assumptions; the report repeats the share for 5–9 %
+WACC and 10–20 years). Even with perfect foresight, day-ahead arbitrage alone
+covers about two thirds of the capital charge, before any operating cost.
+On the 15-minute auction (395 days) the best forecast run covers 0.74.
+
+**2. The battery economics are simplified.** The P&L is day-ahead arbitrage
+after a 0.35 EUR/MWh trading cost per leg and a degradation cost of 5 EUR per
+MWh discharged. It leaves out fixed operating costs, insurance, grid
+connection costs, grid fees, taxes and levies, balancing-group costs and
+imbalance risk, and the revenue a real battery stacks on top of day-ahead
+arbitrage: intraday re-trading, balancing reserves (FCR, aFRR) and other
+ancillary services. Grid fees are not a small detail: German storage that is
+commissioned by 4 August 2029 is exempt from grid fees on charging for 20
+years under §118(6) EnWG, and a reform under discussion would replace this
+with a capacity-based fee for new storage
+([summary, innobu, 2026](https://www.innobu.com/de/artikel/netzentgeltbefreiung-batteriespeicher-bestandsschutz-2029.html)).
+The cost assumptions matter: with degradation at 10 or 20 EUR/MWh instead of 5,
+the daily XGBoost battery earns 8 % or 24 % less; a per-leg trading cost of 1
+or 2 EUR/MWh instead of 0.35 costs 2 % or 6 %.
+
+**3. The intraday strategy settles at an index, not at an executable price.**
+Strategy B closes its day-ahead position at ID-AEP, the volume-weighted
+average of continuous intraday trades in a quarter-hour. Nobody can trade the
+whole volume at the index: a real order pays the spread and moves the price,
+and liquidity is thin in some quarter-hours. The study charges 1 EUR/MWh of
+slippage on the intraday leg. At 3 EUR/MWh the hourly-period result turns
+negative (−46,627 EUR instead of +214,273); at 5 EUR/MWh it is −90,684 EUR.
+On 15-minute products it falls from 305,206 to 124,472 and 16,889 EUR. Part of
+the profit also comes from a few extreme intraday prints (see Results). A
+realistic test would need order-book or trade data, which are not free.
+
+**4. The 15-minute sample is short.** 15-minute day-ahead products exist from
+2025-10-01, so the 15-minute model's test period is 334–338 days and its shape
+model trains on about a year of data. One newly published day moved the
+15-minute Strategy B totals by +159,000 EUR (ridge) and −47,000 EUR (seasonal
+mean) compared with the run a day earlier. The 15-minute forecast's gain over
+a simple 7-day mean shape is not statistically significant (p = 0.11). Read
+these results as a first look at the new regime, not as a stable edge.
+
 ## Contents
 
+* [Read before using these results](#read-before-using-these-results)
 * [Quick start](#quick-start)
 * [Architecture](#architecture)
 * [Data](#data)
@@ -193,13 +255,14 @@ after. Details: [docs/TRADING.md](docs/TRADING.md).
 A stand-alone battery trading the day-ahead auction. Defaults: 10 MW / 20 MWh,
 efficiency 0.938 per direction (0.88 round trip), state of charge 5 % to 95 %,
 start and end at 50 %, at most 2 cycles a day, degradation cost 5 EUR per MWh
-discharged.
+discharged, and the same day-ahead trading cost as the strategies (exchange
+fee plus bid-ask haircut, 0.35 EUR per MWh bought or sold).
 
 For intervals $t = 1..T$ of length $\Delta t$ hours, with charge power $c_t$,
 discharge power $d_t$ (MW), stored energy $e_t$ (MWh) and a binary $u_t$:
 
 $$
-\max \sum_{t=1}^{T} \Big( p_t\,(d_t - c_t) - k_{\text{deg}}\, d_t \Big)\Delta t \;+\; v_T\, e_T
+\max \sum_{t=1}^{T} \Big( p_t\,(d_t - c_t) - k_{\text{deg}}\, d_t - k_{\text{fee}}\,(c_t + d_t) \Big)\Delta t \;+\; v_T\, e_T
 $$
 
 subject to
@@ -243,13 +306,17 @@ corruption test checks that changing post-decision data changes no decision.
 Days with incomplete prices or forecasts are skipped and listed, never filled.
 
 Risk metrics from daily P&L: total and annualised P&L; Sharpe and Sortino
-(×√365); historical VaR and expected shortfall at 95 % and 99 % (positive
+(×√365, which overstates them for autocorrelated daily P&L) and a monthly
+Sharpe (calendar-month totals ×√12); historical VaR and expected shortfall at 95 % and 99 % (positive
 numbers are losses, so a negative VaR means even the 5 % worst days made
 money); maximum drawdown measured from zero; Calmar; win rate; profit factor;
 worst and best day; mean position by season and hour. The battery's annual
 return is on an assumed capex of 500 EUR/kWh (midpoint of 400–600 EUR/kWh for
 large batteries in Fraunhofer ISE, *Levelized Cost of Electricity*, July 2024,
-Table 1). Details: [docs/BACKTEST.md](docs/BACKTEST.md).
+Table 1). For the battery, EUR per MW and year, and the share of the yearly
+capital charge (capex × annuity factor) that the P&L covers. Cost-sensitivity
+runs repeat the battery and Strategy B with higher costs. Details:
+[docs/BACKTEST.md](docs/BACKTEST.md).
 
 ## Results
 
@@ -299,17 +366,29 @@ foresight is on the days both runs traded, against the matching bound: the
 rolling perfect-foresight run for rolling horizon, the run that returns to
 50 % every night for the other modes.
 
-| Strategy | Total P&L (EUR) | Share of perfect foresight | Sharpe | Max drawdown (EUR) | Worst day (EUR) | P&L without 5 worst days (EUR) |
+| Battery | Total P&L (EUR) | Share of perfect foresight | EUR per MW and year | Capital charge covered | Worst day (EUR) | Max drawdown (EUR) |
 |---|---:|---:|---:|---:|---:|---:|
-| Battery, rolling horizon, XGBoost | 1,196,789 | 91 % | 25.9 | 1,084 | −1,084 | 1,200,684 |
-| Battery, daily, XGBoost | 1,116,976 | 91 % | 24.8 | 190 | −184 | 1,117,737 |
-| Battery, greedy, XGBoost | 980,562 | 80 % | 22.8 | 2,575 | −2,575 | 988,223 |
-| Battery, perfect foresight, rolling | 1,309,881 | — | — | — | — | — |
-| Battery, perfect foresight, daily | 1,231,781 | — | — | — | — | — |
-| B, ridge | 214,273 | 5 % | 1.3 | 54,662 | −17,688 | 279,535 |
-| B, seasonal mean | 129,792 | 3 % | 0.5 | 127,935 | −126,055 | 372,271 |
-| B, ridge, flagged quarter-hours dropped (sensitivity) | 121,715 | — | — | — | — | — |
-| B, seasonal mean, flagged quarter-hours dropped (sensitivity) | 41,693 | — | — | — | — | — |
+| Rolling horizon, XGBoost | 1,183,958 | 91 % | 67,628 | 0.62 | −1,063 | 1,063 |
+| Daily, XGBoost | 1,103,507 | 91 % | 63,033 | 0.57 | −192 | 241 |
+| Greedy, XGBoost | 972,761 | 80 % | 55,565 | 0.51 | −2,582 | 2,582 |
+| Perfect foresight, rolling | 1,296,489 | — | 74,056 | 0.67 | — | — |
+| Perfect foresight, daily | 1,217,451 | — | 69,541 | 0.63 | — | — |
+| Daily, XGBoost, degradation 10 EUR/MWh (cost sensitivity) | 1,013,302 | — | 57,880 | 0.53 | — | — |
+| Daily, XGBoost, degradation 20 EUR/MWh (cost sensitivity) | 838,438 | — | 47,892 | 0.44 | — | — |
+| Daily, XGBoost, 2 EUR/MWh per leg (cost sensitivity) | 1,040,294 | — | 59,422 | 0.54 | — | — |
+
+Capital charge: 7 % WACC over 15 years on EUR 10 million capex; P&L before
+operating costs. The battery's daily Sharpe (about 25) is left out on purpose;
+see [Read before using these results](#read-before-using-these-results).
+
+| Strategy B | Total P&L (EUR) | Share of perfect foresight | Sharpe (daily) | Max drawdown (EUR) | Worst day (EUR) | P&L without 5 worst days (EUR) |
+|---|---:|---:|---:|---:|---:|---:|
+| Ridge | 214,273 | 5 % | 1.3 | 54,662 | −17,688 | 279,535 |
+| Seasonal mean | 129,792 | 3 % | 0.5 | 127,935 | −126,055 | 372,271 |
+| Ridge, flagged quarter-hours dropped (sensitivity) | 121,715 | — | — | — | — | — |
+| Seasonal mean, flagged quarter-hours dropped (sensitivity) | 41,693 | — | — | — | — | — |
+| Ridge, slippage 3 EUR/MWh (cost sensitivity) | −46,627 | — | −0.4 | 125,315 | −17,234 | 17,317 |
+| Ridge, slippage 5 EUR/MWh (cost sensitivity) | −90,684 | — | −1.0 | 130,601 | −13,475 | −38,428 |
 
 Strategy A is an idealised shape trade (see below), so it is reported as the
 value of the forecast only:
@@ -328,37 +407,41 @@ value of the forecast only:
 | B, seasonal mean | 92,058 | 3 % |
 | B, ridge, flagged quarter-hours dropped (sensitivity) | 184,872 | — |
 | B, seasonal mean, flagged quarter-hours dropped (sensitivity) | 102,933 | — |
-| Battery, perfect foresight, rolling | 1,127,169 | — |
-| Battery, perfect foresight, daily | 1,072,820 | — |
+| B, ridge, slippage 3 EUR/MWh (cost sensitivity) | 124,472 | — |
+| B, ridge, slippage 5 EUR/MWh (cost sensitivity) | 16,889 | — |
+| Battery, perfect foresight, rolling | 1,116,920 | — |
+| Battery, perfect foresight, daily | 1,062,171 | — |
 
 Battery on the 15-minute auction, test period of the 15-minute model only
 (334 days from 2026-01-01, so no validation month is included):
 
 | Battery mode and forecast | Total P&L (EUR) | Share of perfect foresight |
 |---|---:|---:|
-| Rolling horizon, 15-minute model | 840,424 | 87 % |
-| Daily, 15-minute model | 794,839 | 87 % |
-| Rolling horizon, previous-day price | 779,284 | 81 % |
-| Daily, flat hourly level | 735,037 | 80 % |
-| Daily, previous-day price | 732,351 | 80 % |
-| Greedy, 15-minute model | 727,177 | 79 % |
-| Perfect foresight, rolling | 962,403 | — |
-| Perfect foresight, daily | 915,276 | — |
+| Rolling horizon, 15-minute model | 832,935 | 87 % |
+| Daily, 15-minute model | 787,044 | 87 % |
+| Rolling horizon, previous-day price | 771,480 | 81 % |
+| Daily, flat hourly level | 728,281 | 80 % |
+| Daily, previous-day price | 724,485 | 80 % |
+| Greedy, 15-minute model | 723,122 | 80 % |
+| Perfect foresight, rolling | 954,524 | — |
+| Perfect foresight, daily | 907,056 | — |
 
 How to read these numbers:
 
 * **Battery.** Forecast-driven dispatch keeps 91 % of the value of its
   perfect-foresight bound, in both the daily and the rolling mode. Rolling
   horizon earns more in total because it may carry energy across days, and so
-  does its bound. On the assumed capex of EUR 10 million that is about
-  6.4–6.8 % a year before fixed operating costs, grid fees and taxes
-  (perfect foresight 7.0 % daily, 7.5 % rolling).
+  does its bound. That is 63,000–68,000 EUR per MW and year, or 6.3–6.8 % a
+  year on the assumed capex of EUR 10 million (perfect foresight 7.0 % daily,
+  7.4 % rolling), before fixed operating costs, grid fees and taxes. It covers
+  57–62 % of a 7 % / 15-year capital charge, so on these assumptions
+  day-ahead arbitrage alone does not pay for the battery.
 * **15-minute battery.** On the test days, the 15-minute model adds about
   6–7 percentage points of the perfect-foresight value over the previous
-  day's prices, about EUR 61,000–62,000. The flat hourly level alone earns no
+  day's prices, about EUR 61,000–63,000. The flat hourly level alone earns no
   more than the previous-day price, so the gain comes from the intra-hour
   shape. From 2025-11-01 (395 days, including the validation months) the
-  shares are 86 % against 78–79 %.
+  shares are 85–86 % against 78–79 %.
 * **Strategy A** assumes an asset that can shift any energy between any hours
   at no loss, which does not exist. Read it as the value of the forecast, not
   as a tradeable book; risk ratios are left out for that reason.
@@ -369,8 +452,9 @@ How to read these numbers:
   profit by two thirds; for ridge it falls by 43 % (hourly) and 39 %
   (15-minute). One newly published day, 2026-12-07, moved the standalone
   15-minute totals by about +159,000 EUR (ridge) and −47,000 EUR (seasonal
-  mean) compared with the run a day earlier. The result also depends strongly
-  on the slippage assumption. Do not read it as a stable edge.
+  mean) compared with the run a day earlier. At 3 EUR/MWh of slippage
+  instead of 1, the hourly-period result turns negative. Do not read it as a
+  stable edge.
 * Perfect-foresight rows are bounds, not results.
 
 ## Dashboard
@@ -432,7 +516,11 @@ dashboard page on synthetic outputs, on empty storage and on real outputs.
 * The 15-minute model has a short history: its shape part is trained on
   15-minute data from 2025-10-01 only, and its test period is 336 days.
 * The battery trades the day-ahead auction only: no intraday re-trading,
-  balancing or ancillary services, and no grid fees or taxes.
+  balancing or ancillary services, and no fixed operating costs, grid fees,
+  taxes or imbalance costs (see
+  [Read before using these results](#read-before-using-these-results)).
+* Strategy B settles at the ID-AEP index; its result does not survive 3 EUR/MWh
+  of slippage in the hourly period.
 * Results cover 21 months of hourly products and about 14 months of
   15-minute products. That is a short sample for tail risk.
 

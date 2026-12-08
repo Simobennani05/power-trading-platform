@@ -7,14 +7,16 @@ data; nothing is typed in by hand. Re-run the workflows to reproduce them
 | Results | Workflow run | Commit |
 |---|---|---|
 | Forecasting | [Forecasting experiment, run 48021837748](https://github.com/Simobennani05/power-trading-platform/actions/runs/48021837748) (2026-12-08) | be6590f |
-| 15-minute forecast, fundamentals, strategies, battery, backtest | [Trading and battery study, run 48021837828](https://github.com/Simobennani05/power-trading-platform/actions/runs/48021837828) (2026-12-08, data up to 2026-12-07) | be6590f |
+| 15-minute forecast, fundamentals, strategies, battery, backtest | [Trading and battery study, run 48030357144](https://github.com/Simobennani05/power-trading-platform/actions/runs/48030357144) (2026-12-08, data up to 2026-12-07) | c53e010 |
 
 Labels: rows named `perfect_foresight` use realised prices as the signal and
 are upper bounds, not results. The battery has two: `perfect_foresight`
 returns to its start state of charge every night and bounds the daily modes;
 `perfect_foresight_rolling` applies the rolling-horizon rule to realised
 prices and bounds `rolling_horizon`. Rows labelled `sensitivity` are not
-tradeable (see Strategy B below). All other strategy rows are simulated from
+tradeable (see Strategy B below). Rows labelled `cost_sensitivity` (families
+`battery_cost` and `B_cost`) repeat a base run with one cost assumption
+changed. All other strategy rows are simulated from
 information public at D-1 12:00 and settled at realised prices after costs.
 
 ## Forecasting (validation 2023, test 2024-01 to 2025-09)
@@ -193,54 +195,64 @@ Each family is compared only on the days on which all of its strategies
 traded. Each share divides by the perfect-foresight run named in `bound`.
 Study `quarter_hour_test` repeats the 15-minute comparison from 2026-01-01,
 the 15-minute forecast's first test day, so no validation month enters it.
-Family `B_sensitivity` has no bound.
+Families `B_sensitivity`, `B_cost` and `battery_cost` have no bound.
 
 ```
-            study        family                               strategy  common_days  first_day  total_pnl_eur                                 bound  share_of_perfect_foresight
-             main             A                           A_expert_arx          639 2024-01-01   2248186.0000                   A_perfect_foresight                      0.9024
-             main             A                    A_perfect_foresight          639 2024-01-01   2491458.2000                   A_perfect_foresight                      1.0000
-             main             A                       A_seasonal_naive          639 2024-01-01   2089549.8000                   A_perfect_foresight                      0.8387
-             main             A                              A_xgboost          639 2024-01-01   2290143.4000                   A_perfect_foresight                      0.9192
-             main             B                    B_perfect_foresight          637 2024-01-01   4503548.6250                   B_perfect_foresight                      1.0000
-             main             B                                B_ridge          637 2024-01-01    214272.9000                   B_perfect_foresight                      0.0476
-             main             B                        B_seasonal_mean          637 2024-01-01    126604.6000                   B_perfect_foresight                      0.0281
-             main B_sensitivity                     B_ridge_ex_flagged          637 2024-01-01    121714.5250                                   NaN                         NaN
-             main B_sensitivity             B_seasonal_mean_ex_flagged          637 2024-01-01     38505.6250                                   NaN                         NaN
-             main       battery         BESS_forecast_daily_expert_arx          639 2024-01-01   1098519.2008         BESS_perfect_foresight_actual                      0.8918
-             main       battery     BESS_forecast_daily_seasonal_naive          639 2024-01-01   1028156.5689         BESS_perfect_foresight_actual                      0.8347
-             main       battery            BESS_forecast_daily_xgboost          639 2024-01-01   1116976.1995         BESS_perfect_foresight_actual                      0.9068
-             main       battery                    BESS_greedy_xgboost          639 2024-01-01    980561.8234         BESS_perfect_foresight_actual                      0.7961
-             main       battery          BESS_perfect_foresight_actual          639 2024-01-01   1231781.3454         BESS_perfect_foresight_actual                      1.0000
-             main       battery  BESS_perfect_foresight_rolling_actual          639 2024-01-01   1309880.7264 BESS_perfect_foresight_rolling_actual                      1.0000
-             main       battery           BESS_rolling_horizon_xgboost          639 2024-01-01   1196788.5602 BESS_perfect_foresight_rolling_actual                      0.9137
-     quarter_hour             B                    B_perfect_foresight          430 2025-10-01   3332177.4250                   B_perfect_foresight                      1.0000
-     quarter_hour             B                                B_ridge          430 2025-10-01    305206.2500                   B_perfect_foresight                      0.0916
-     quarter_hour             B                        B_seasonal_mean          430 2025-10-01     88812.3250                   B_perfect_foresight                      0.0267
-     quarter_hour B_sensitivity                     B_ridge_ex_flagged          430 2025-10-01    184871.7250                                   NaN                         NaN
-     quarter_hour B_sensitivity             B_seasonal_mean_ex_flagged          430 2025-10-01     99687.3750                                   NaN                         NaN
-     quarter_hour       battery           BESS_forecast_daily_naive_d1          395 2025-11-01    770444.7594         BESS_perfect_foresight_actual                      0.7814
-     quarter_hour       battery      BESS_forecast_daily_qh_level_flat          395 2025-11-01    776115.8941         BESS_perfect_foresight_actual                      0.7872
-     quarter_hour       battery  BESS_forecast_daily_qh_level_ml_shape          395 2025-11-01    842492.2442         BESS_perfect_foresight_actual                      0.8545
-     quarter_hour       battery                   BESS_greedy_naive_d1          395 2025-11-01    701833.2905         BESS_perfect_foresight_actual                      0.7118
-     quarter_hour       battery          BESS_greedy_qh_level_ml_shape          395 2025-11-01    771703.3366         BESS_perfect_foresight_actual                      0.7827
-     quarter_hour       battery          BESS_perfect_foresight_actual          395 2025-11-01    985953.9919         BESS_perfect_foresight_actual                      1.0000
-     quarter_hour       battery  BESS_perfect_foresight_rolling_actual          395 2025-11-01   1037927.3361 BESS_perfect_foresight_rolling_actual                      1.0000
-     quarter_hour       battery          BESS_rolling_horizon_naive_d1          395 2025-11-01    820256.2902 BESS_perfect_foresight_rolling_actual                      0.7903
-     quarter_hour       battery BESS_rolling_horizon_qh_level_ml_shape          395 2025-11-01    892344.4994 BESS_perfect_foresight_rolling_actual                      0.8597
-quarter_hour_test             B                    B_perfect_foresight          338 2026-01-01   2834649.3750                   B_perfect_foresight                      1.0000
-quarter_hour_test             B                                B_ridge          338 2026-01-01    337223.5250                   B_perfect_foresight                      0.1190
-quarter_hour_test             B                        B_seasonal_mean          338 2026-01-01     91709.2750                   B_perfect_foresight                      0.0324
-quarter_hour_test B_sensitivity                     B_ridge_ex_flagged          338 2026-01-01    216889.0000                                   NaN                         NaN
-quarter_hour_test B_sensitivity             B_seasonal_mean_ex_flagged          338 2026-01-01    102584.3250                                   NaN                         NaN
-quarter_hour_test       battery           BESS_forecast_daily_naive_d1          334 2026-01-01    732350.5324         BESS_perfect_foresight_actual                      0.8001
-quarter_hour_test       battery      BESS_forecast_daily_qh_level_flat          334 2026-01-01    735037.1058         BESS_perfect_foresight_actual                      0.8031
-quarter_hour_test       battery  BESS_forecast_daily_qh_level_ml_shape          334 2026-01-01    794839.4795         BESS_perfect_foresight_actual                      0.8684
-quarter_hour_test       battery                   BESS_greedy_naive_d1          334 2026-01-01    672736.2111         BESS_perfect_foresight_actual                      0.7350
-quarter_hour_test       battery          BESS_greedy_qh_level_ml_shape          334 2026-01-01    727177.1901         BESS_perfect_foresight_actual                      0.7945
-quarter_hour_test       battery          BESS_perfect_foresight_actual          334 2026-01-01    915276.0205         BESS_perfect_foresight_actual                      1.0000
-quarter_hour_test       battery  BESS_perfect_foresight_rolling_actual          334 2026-01-01    962403.4551 BESS_perfect_foresight_rolling_actual                      1.0000
-quarter_hour_test       battery          BESS_rolling_horizon_naive_d1          334 2026-01-01    779283.7049 BESS_perfect_foresight_rolling_actual                      0.8097
-quarter_hour_test       battery BESS_rolling_horizon_qh_level_ml_shape          334 2026-01-01    840424.3566 BESS_perfect_foresight_rolling_actual                      0.8733
+            study        family                                   strategy  common_days  first_day  total_pnl_eur                                 bound  share_of_perfect_foresight
+             main             A                               A_expert_arx          639 2024-01-01   2248186.0000                   A_perfect_foresight                      0.9024
+             main             A                        A_perfect_foresight          639 2024-01-01   2491458.2000                   A_perfect_foresight                      1.0000
+             main             A                           A_seasonal_naive          639 2024-01-01   2089549.8000                   A_perfect_foresight                      0.8387
+             main             A                                  A_xgboost          639 2024-01-01   2290143.4000                   A_perfect_foresight                      0.9192
+             main             B                        B_perfect_foresight          637 2024-01-01   4503548.6250                   B_perfect_foresight                      1.0000
+             main             B                                    B_ridge          637 2024-01-01    214272.9000                   B_perfect_foresight                      0.0476
+             main             B                            B_seasonal_mean          637 2024-01-01    126604.6000                   B_perfect_foresight                      0.0281
+             main        B_cost                         B_ridge_slippage_3          637 2024-01-01    -46627.1250                                   NaN                         NaN
+             main        B_cost                         B_ridge_slippage_5          637 2024-01-01    -90683.5250                                   NaN                         NaN
+             main B_sensitivity                         B_ridge_ex_flagged          637 2024-01-01    121714.5250                                   NaN                         NaN
+             main B_sensitivity                 B_seasonal_mean_ex_flagged          637 2024-01-01     38505.6250                                   NaN                         NaN
+             main       battery             BESS_forecast_daily_expert_arx          639 2024-01-01   1084372.6744         BESS_perfect_foresight_actual                      0.8907
+             main       battery         BESS_forecast_daily_seasonal_naive          639 2024-01-01   1013773.6139         BESS_perfect_foresight_actual                      0.8327
+             main       battery                BESS_forecast_daily_xgboost          639 2024-01-01   1103507.1717         BESS_perfect_foresight_actual                      0.9064
+             main       battery                        BESS_greedy_xgboost          639 2024-01-01    972760.7669         BESS_perfect_foresight_actual                      0.7990
+             main       battery              BESS_perfect_foresight_actual          639 2024-01-01   1217451.4637         BESS_perfect_foresight_actual                      1.0000
+             main       battery      BESS_perfect_foresight_rolling_actual          639 2024-01-01   1296489.2201 BESS_perfect_foresight_rolling_actual                      1.0000
+             main       battery               BESS_rolling_horizon_xgboost          639 2024-01-01   1183957.6641 BESS_perfect_foresight_rolling_actual                      0.9132
+             main  battery_cost BESS_forecast_daily_xgboost_cost_per_leg_1          639 2024-01-01   1079980.6098                                   NaN                         NaN
+             main  battery_cost BESS_forecast_daily_xgboost_cost_per_leg_2          639 2024-01-01   1040293.5715                                   NaN                         NaN
+             main  battery_cost BESS_forecast_daily_xgboost_degradation_10          639 2024-01-01   1013302.4578                                   NaN                         NaN
+             main  battery_cost BESS_forecast_daily_xgboost_degradation_20          639 2024-01-01    838437.8035                                   NaN                         NaN
+     quarter_hour             B                        B_perfect_foresight          430 2025-10-01   3332177.4250                   B_perfect_foresight                      1.0000
+     quarter_hour             B                                    B_ridge          430 2025-10-01    305206.2500                   B_perfect_foresight                      0.0916
+     quarter_hour             B                            B_seasonal_mean          430 2025-10-01     88812.3250                   B_perfect_foresight                      0.0267
+     quarter_hour        B_cost                         B_ridge_slippage_3          430 2025-10-01    124472.1750                                   NaN                         NaN
+     quarter_hour        B_cost                         B_ridge_slippage_5          430 2025-10-01     16889.2750                                   NaN                         NaN
+     quarter_hour B_sensitivity                         B_ridge_ex_flagged          430 2025-10-01    184871.7250                                   NaN                         NaN
+     quarter_hour B_sensitivity                 B_seasonal_mean_ex_flagged          430 2025-10-01     99687.3750                                   NaN                         NaN
+     quarter_hour       battery               BESS_forecast_daily_naive_d1          395 2025-11-01    761338.1871         BESS_perfect_foresight_actual                      0.7798
+     quarter_hour       battery          BESS_forecast_daily_qh_level_flat          395 2025-11-01    768439.1726         BESS_perfect_foresight_actual                      0.7871
+     quarter_hour       battery      BESS_forecast_daily_qh_level_ml_shape          395 2025-11-01    833326.7404         BESS_perfect_foresight_actual                      0.8535
+     quarter_hour       battery                       BESS_greedy_naive_d1          395 2025-11-01    697405.2626         BESS_perfect_foresight_actual                      0.7143
+     quarter_hour       battery              BESS_greedy_qh_level_ml_shape          395 2025-11-01    766908.9179         BESS_perfect_foresight_actual                      0.7855
+     quarter_hour       battery              BESS_perfect_foresight_actual          395 2025-11-01    976318.4416         BESS_perfect_foresight_actual                      1.0000
+     quarter_hour       battery      BESS_perfect_foresight_rolling_actual          395 2025-11-01   1028678.7998 BESS_perfect_foresight_rolling_actual                      1.0000
+     quarter_hour       battery              BESS_rolling_horizon_naive_d1          395 2025-11-01    811567.5225 BESS_perfect_foresight_rolling_actual                      0.7889
+     quarter_hour       battery     BESS_rolling_horizon_qh_level_ml_shape          395 2025-11-01    883469.6375 BESS_perfect_foresight_rolling_actual                      0.8588
+quarter_hour_test             B                        B_perfect_foresight          338 2026-01-01   2834649.3750                   B_perfect_foresight                      1.0000
+quarter_hour_test             B                                    B_ridge          338 2026-01-01    337223.5250                   B_perfect_foresight                      0.1190
+quarter_hour_test             B                            B_seasonal_mean          338 2026-01-01     91709.2750                   B_perfect_foresight                      0.0324
+quarter_hour_test        B_cost                         B_ridge_slippage_3          338 2026-01-01    171708.6750                                   NaN                         NaN
+quarter_hour_test        B_cost                         B_ridge_slippage_5          338 2026-01-01     58665.3000                                   NaN                         NaN
+quarter_hour_test B_sensitivity                         B_ridge_ex_flagged          338 2026-01-01    216889.0000                                   NaN                         NaN
+quarter_hour_test B_sensitivity                 B_seasonal_mean_ex_flagged          338 2026-01-01    102584.3250                                   NaN                         NaN
+quarter_hour_test       battery               BESS_forecast_daily_naive_d1          334 2026-01-01    724484.7097         BESS_perfect_foresight_actual                      0.7987
+quarter_hour_test       battery          BESS_forecast_daily_qh_level_flat          334 2026-01-01    728281.4260         BESS_perfect_foresight_actual                      0.8029
+quarter_hour_test       battery      BESS_forecast_daily_qh_level_ml_shape          334 2026-01-01    787044.3383         BESS_perfect_foresight_actual                      0.8677
+quarter_hour_test       battery                       BESS_greedy_naive_d1          334 2026-01-01    668958.5694         BESS_perfect_foresight_actual                      0.7375
+quarter_hour_test       battery              BESS_greedy_qh_level_ml_shape          334 2026-01-01    723122.2268         BESS_perfect_foresight_actual                      0.7972
+quarter_hour_test       battery              BESS_perfect_foresight_actual          334 2026-01-01    907056.3525         BESS_perfect_foresight_actual                      1.0000
+quarter_hour_test       battery      BESS_perfect_foresight_rolling_actual          334 2026-01-01    954524.2647 BESS_perfect_foresight_rolling_actual                      1.0000
+quarter_hour_test       battery              BESS_rolling_horizon_naive_d1          334 2026-01-01    771480.4532 BESS_perfect_foresight_rolling_actual                      0.8082
+quarter_hour_test       battery     BESS_rolling_horizon_qh_level_ml_shape          334 2026-01-01    832934.7062 BESS_perfect_foresight_rolling_actual                      0.8726
 ```
 
 ## Backtest and risk report (`powertrade-backtest`)
@@ -248,7 +260,20 @@ quarter_hour_test       battery BESS_rolling_horizon_qh_level_ml_shape          
 Study `main`: hourly products, 2024-01-01 to 2025-09-30. Study `quarter_hour`:
 15-minute products from 2025-10-01 to the last complete day. VaR and ES are
 daily losses (positive = loss). `pnl_ex_worst5_eur` is the total without the
-five worst days. Annual return is the battery's, on 500 EUR/kWh capex.
+five worst days. Annual return is the battery's, on 500 EUR/kWh capex
+(EUR 10 million). `eur_per_mw_year` is annualised P&L per MW of power rating.
+`capital_charge_coverage` divides annualised P&L by the yearly capital charge
+(capex x annuity factor, 7 % WACC over 15 years, about 11 % of capex a year);
+it is before operating costs, grid fees, taxes and balancing. Sharpe and
+Sortino are daily ratios x sqrt(365), which overstates them because daily
+P&L is seasonal and autocorrelated; `sharpe_monthly` uses calendar-month
+totals x sqrt(12). The battery pays 0.35 EUR/MWh (exchange fee plus bid-ask
+haircut) on every MWh charged and discharged, as the strategies do.
+
+Cost sensitivity (`cost_sensitivity`): the daily XGBoost battery with
+degradation 10 and 20 EUR/MWh (base 5) and per-leg cost 1 and 2 EUR/MWh (base
+0.35), and the ridge Strategy B with intraday slippage 3 and 5 EUR/MWh (base
+1).
 
 Family `B_sensitivity` reruns Strategy B with no position in quarter-hours
 whose day-ahead price or ID-AEP lies outside -500 to 5,000 EUR/MWh (the
@@ -258,39 +283,69 @@ shows how much of Strategy B rests on those prints.
 
 ### All strategies (backtest engine)
 
-| study | family | strategy | label | days | total_pnl_eur | pnl_ex_worst5_eur | mean_daily_pnl_eur | sharpe | sortino | var_95_eur | es_95_eur | max_drawdown_eur | calmar | win_rate | profit_factor | worst_day_eur | annual_return_pct |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| main | benchmark | do_nothing | tradeable | 639.00 | 0.00 | 0.00 | 0.00 |  |  | -0.00 | -0.00 | 0.00 |  | 0.00 |  | 0.00 |  |
-| main | A | A_xgboost | tradeable | 639.00 | 2,290,143.40 | 2,292,830.80 | 3,583.95 | 30.78 | 911.50 | -921.80 | -441.82 | 1,437.30 | 910.14 | 0.99 | 807.81 | -1,437.30 |  |
-| main | A | A_expert_arx | tradeable | 639.00 | 2,248,186.00 | 2,252,335.90 | 3,518.29 | 30.71 | 826.21 | -820.20 | -248.41 | 1,437.30 | 893.46 | 0.99 | 536.28 | -1,437.30 |  |
-| main | A | A_seasonal_naive | tradeable | 639.00 | 2,089,549.80 | 2,093,429.30 | 3,270.03 | 29.35 | 730.44 | -655.60 | -113.07 | 1,629.30 | 732.56 | 0.98 | 481.48 | -1,629.30 |  |
-| main | A | A_perfect_foresight | perfect_foresight | 639.00 | 2,491,458.20 | 2,488,456.30 | 3,899.00 | 33.38 |  | -1,293.50 | -1,035.52 | 0.00 |  | 1.00 |  | -0.00 |  |
-| main | B | B_seasonal_mean | tradeable | 639.00 | 129,791.52 | 372,270.92 | 203.12 | 0.53 | 0.66 | 4,180.68 | 13,005.24 | 127,934.62 | 0.58 | 0.52 | 1.17 | -126,054.75 |  |
-| quarter_hour | B | B_seasonal_mean | tradeable | 432.00 | 92,057.98 | 187,357.95 | 213.10 | 0.99 | 1.35 | 4,003.98 | 8,223.50 | 63,232.97 | 1.23 | 0.49 | 1.23 | -46,574.88 |  |
-| main | B | B_ridge | tradeable | 637.00 | 214,272.90 | 279,534.80 | 336.38 | 1.29 | 3.17 | 4,001.88 | 6,388.47 | 54,662.45 | 2.25 | 0.46 | 1.33 | -17,688.35 |  |
-| quarter_hour | B | B_ridge | tradeable | 430.00 | 305,206.25 | 382,046.75 | 709.78 | 1.55 | 5.50 | 4,930.60 | 8,408.39 | 55,315.05 | 4.68 | 0.49 | 1.69 | -23,293.42 |  |
-| main | B | B_perfect_foresight | perfect_foresight | 639.00 | 4,521,366.70 | 4,513,886.95 | 7,075.69 | 13.44 |  | -2,637.30 | -2,207.53 | 0.00 |  | 1.00 |  | 671.88 |  |
-| quarter_hour | B | B_perfect_foresight | perfect_foresight | 432.00 | 3,348,581.00 | 3,340,351.60 | 7,751.34 | 13.17 |  | -2,705.45 | -2,212.30 | 0.00 |  | 1.00 |  | 1,205.20 |  |
-| main | B_sensitivity | B_seasonal_mean_ex_flagged | sensitivity | 639.00 | 41,692.55 | 284,171.95 | 65.25 | 0.19 | 0.21 | 4,180.68 | 12,865.89 | 127,934.62 | 0.19 | 0.52 | 1.06 | -126,054.75 |  |
-| quarter_hour | B_sensitivity | B_seasonal_mean_ex_flagged | sensitivity | 432.00 | 102,933.02 | 180,178.65 | 238.27 | 1.17 | 1.63 | 4,003.98 | 7,301.83 | 66,041.00 | 1.32 | 0.49 | 1.27 | -48,111.08 |  |
-| main | B_sensitivity | B_ridge_ex_flagged | sensitivity | 637.00 | 121,714.52 | 186,976.42 | 191.07 | 0.89 | 1.80 | 4,001.88 | 6,388.47 | 60,151.20 | 1.16 | 0.46 | 1.19 | -17,688.35 |  |
-| quarter_hour | B_sensitivity | B_ridge_ex_flagged | sensitivity | 430.00 | 184,871.73 | 261,712.23 | 429.93 | 1.69 | 3.33 | 4,930.60 | 8,408.39 | 55,315.05 | 2.84 | 0.49 | 1.42 | -23,293.42 |  |
-| main | battery | BESS_perfect_foresight_actual | perfect_foresight | 639.00 | 1,231,781.35 | 1,231,094.34 | 1,927.67 | 26.52 |  | -395.79 | -276.71 | 0.00 |  | 1.00 |  | 52.32 | 7.04 |
-| main | battery | BESS_perfect_foresight_rolling_actual | perfect_foresight | 639.00 | 1,309,880.73 | 1,311,908.81 | 2,049.89 | 26.96 | 872.72 | -365.74 | -127.28 | 792.56 | 944.04 | 0.99 | 646.87 | -792.56 | 7.48 |
-| main | battery | BESS_forecast_daily_xgboost | tradeable | 639.00 | 1,116,976.20 | 1,117,737.03 | 1,748.01 | 24.83 | 2,339.38 | -225.28 | -88.20 | 189.73 | 3,362.81 | 0.99 | 1,258.16 | -184.00 | 6.38 |
-| main | battery | BESS_rolling_horizon_xgboost | tradeable | 639.00 | 1,196,788.56 | 1,200,683.63 | 1,872.91 | 25.87 | 446.27 | -227.12 | 154.49 | 1,083.50 | 630.93 | 0.97 | 180.02 | -1,083.50 | 6.84 |
-| main | battery | BESS_greedy_xgboost | tradeable | 639.00 | 980,561.82 | 988,223.12 | 1,534.53 | 22.78 | 166.37 | 5.74 | 576.88 | 2,575.49 | 217.47 | 0.95 | 54.09 | -2,575.49 | 5.60 |
-| main | battery | BESS_forecast_daily_expert_arx | tradeable | 639.00 | 1,098,519.20 | 1,100,586.68 | 1,719.12 | 24.40 | 725.36 | -161.72 | 67.52 | 806.06 | 778.46 | 0.97 | 307.12 | -806.06 | 6.27 |
-| main | battery | BESS_forecast_daily_seasonal_naive | tradeable | 639.00 | 1,028,156.57 | 1,030,224.03 | 1,609.01 | 23.89 | 695.53 | -94.32 | 91.91 | 776.82 | 756.01 | 0.97 | 294.59 | -711.65 | 5.87 |
-| quarter_hour | battery | BESS_perfect_foresight_actual | perfect_foresight | 432.00 | 1,072,820.47 | 1,071,785.40 | 2,483.38 | 26.51 |  | -393.68 | -318.53 | 0.00 |  | 1.00 |  | 23.06 | 9.06 |
-| quarter_hour | battery | BESS_perfect_foresight_rolling_actual | perfect_foresight | 432.00 | 1,127,168.56 | 1,130,059.24 | 2,609.19 | 25.27 | 666.64 | -305.20 | 38.09 | 1,251.00 | 761.27 | 0.98 | 315.12 | -1,251.00 | 9.52 |
-| quarter_hour | battery | BESS_forecast_daily_naive_d1 | tradeable | 431.00 | 835,346.59 | 837,235.15 | 1,938.16 | 22.53 | 749.00 | -50.17 | 134.01 | 693.03 | 1,020.77 | 0.96 | 274.78 | -675.58 | 7.07 |
-| quarter_hour | battery | BESS_rolling_horizon_naive_d1 | tradeable | 431.00 | 885,130.04 | 896,456.49 | 2,053.67 | 19.70 | 112.02 | 780.80 | 1,415.51 | 3,994.74 | 187.64 | 0.90 | 24.47 | -2,573.63 | 7.50 |
-| quarter_hour | battery | BESS_greedy_naive_d1 | tradeable | 431.00 | 742,206.96 | 759,085.17 | 1,722.06 | 17.50 | 65.51 | 1,032.89 | 1,933.88 | 4,525.04 | 138.91 | 0.86 | 14.09 | -4,525.04 | 6.29 |
-| quarter_hour | battery | BESS_forecast_daily_qh_level_ml_shape | tradeable | 395.00 | 842,492.24 | 842,954.14 | 2,132.89 | 24.19 | 3,152.50 | -168.68 | -47.57 | 212.97 | 3,655.54 | 0.99 | 1,825.00 | -212.97 | 7.79 |
-| quarter_hour | battery | BESS_rolling_horizon_qh_level_ml_shape | tradeable | 395.00 | 892,344.50 | 898,856.50 | 2,259.10 | 23.64 | 249.55 | -99.68 | 414.33 | 2,465.21 | 334.48 | 0.96 | 106.47 | -2,465.21 | 8.25 |
-| quarter_hour | battery | BESS_greedy_qh_level_ml_shape | tradeable | 395.00 | 771,703.34 | 780,231.86 | 1,953.68 | 21.48 | 187.65 | -27.52 | 543.46 | 2,063.70 | 345.54 | 0.96 | 71.59 | -2,063.70 | 7.13 |
-| quarter_hour | battery | BESS_forecast_daily_qh_level_flat | tradeable | 395.00 | 776,115.89 | 776,742.75 | 1,964.85 | 24.14 | 2,146.90 | -161.91 | -32.02 | 250.40 | 2,864.09 | 0.98 | 1,123.77 | -250.40 | 7.17 |
+| study | family | strategy | label | days | total_pnl_eur | pnl_ex_worst5_eur | mean_daily_pnl_eur | sharpe | sharpe_monthly | sortino | var_95_eur | es_95_eur | max_drawdown_eur | calmar | win_rate | profit_factor | worst_day_eur | annual_return_pct | eur_per_mw_year | capital_charge_coverage |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| main | benchmark | do_nothing | tradeable | 639.00 | 0.00 | 0.00 | 0.00 |  |  |  | -0.00 | -0.00 | 0.00 |  | 0.00 |  | 0.00 |  |  |  |
+| main | A | A_xgboost | tradeable | 639.00 | 2,290,143.40 | 2,292,830.80 | 3,583.95 | 30.78 | 10.79 | 911.50 | -921.80 | -441.82 | 1,437.30 | 910.14 | 0.99 | 807.81 | -1,437.30 |  |  |  |
+| main | A | A_expert_arx | tradeable | 639.00 | 2,248,186.00 | 2,252,335.90 | 3,518.29 | 30.71 | 10.45 | 826.21 | -820.20 | -248.41 | 1,437.30 | 893.46 | 0.99 | 536.28 | -1,437.30 |  |  |  |
+| main | A | A_seasonal_naive | tradeable | 639.00 | 2,089,549.80 | 2,093,429.30 | 3,270.03 | 29.35 | 9.45 | 730.44 | -655.60 | -113.07 | 1,629.30 | 732.56 | 0.98 | 481.48 | -1,629.30 |  |  |  |
+| main | A | A_perfect_foresight | perfect_foresight | 639.00 | 2,491,458.20 | 2,488,456.30 | 3,899.00 | 33.38 | 12.19 |  | -1,293.50 | -1,035.52 | 0.00 |  | 1.00 |  | -0.00 |  |  |  |
+| main | B | B_seasonal_mean | tradeable | 639.00 | 129,791.52 | 372,270.92 | 203.12 | 0.53 | 0.64 | 0.66 | 4,180.68 | 13,005.24 | 127,934.62 | 0.58 | 0.52 | 1.17 | -126,054.75 |  |  |  |
+| quarter_hour | B | B_seasonal_mean | tradeable | 432.00 | 92,057.98 | 187,357.95 | 213.10 | 0.99 | 0.88 | 1.35 | 4,003.98 | 8,223.50 | 63,232.97 | 1.23 | 0.49 | 1.23 | -46,574.88 |  |  |  |
+| main | B | B_ridge | tradeable | 637.00 | 214,272.90 | 279,534.80 | 336.38 | 1.29 | 1.33 | 3.17 | 4,001.88 | 6,388.47 | 54,662.45 | 2.25 | 0.46 | 1.33 | -17,688.35 |  |  |  |
+| quarter_hour | B | B_ridge | tradeable | 430.00 | 305,206.25 | 382,046.75 | 709.78 | 1.55 | 1.69 | 5.50 | 4,930.60 | 8,408.39 | 55,315.05 | 4.68 | 0.49 | 1.69 | -23,293.42 |  |  |  |
+| main | B | B_perfect_foresight | perfect_foresight | 639.00 | 4,521,366.70 | 4,513,886.95 | 7,075.69 | 13.44 | 10.76 |  | -2,637.30 | -2,207.53 | 0.00 |  | 1.00 |  | 671.88 |  |  |  |
+| quarter_hour | B | B_perfect_foresight | perfect_foresight | 432.00 | 3,348,581.00 | 3,340,351.60 | 7,751.34 | 13.17 | 12.60 |  | -2,705.45 | -2,212.30 | 0.00 |  | 1.00 |  | 1,205.20 |  |  |  |
+| main | B_sensitivity | B_seasonal_mean_ex_flagged | sensitivity | 639.00 | 41,692.55 | 284,171.95 | 65.25 | 0.19 | 0.23 | 0.21 | 4,180.68 | 12,865.89 | 127,934.62 | 0.19 | 0.52 | 1.06 | -126,054.75 |  |  |  |
+| quarter_hour | B_sensitivity | B_seasonal_mean_ex_flagged | sensitivity | 432.00 | 102,933.02 | 180,178.65 | 238.27 | 1.17 | 0.99 | 1.63 | 4,003.98 | 7,301.83 | 66,041.00 | 1.32 | 0.49 | 1.27 | -48,111.08 |  |  |  |
+| main | B_sensitivity | B_ridge_ex_flagged | sensitivity | 637.00 | 121,714.52 | 186,976.42 | 191.07 | 0.89 | 0.90 | 1.80 | 4,001.88 | 6,388.47 | 60,151.20 | 1.16 | 0.46 | 1.19 | -17,688.35 |  |  |  |
+| quarter_hour | B_sensitivity | B_ridge_ex_flagged | sensitivity | 430.00 | 184,871.73 | 261,712.23 | 429.93 | 1.69 | 1.56 | 3.33 | 4,930.60 | 8,408.39 | 55,315.05 | 2.84 | 0.49 | 1.42 | -23,293.42 |  |  |  |
+| main | B_cost | B_ridge_slippage_3 | cost_sensitivity | 637.00 | -46,627.13 | 17,317.02 | -73.20 | -0.37 | -0.37 | -0.75 | 3,489.32 | 5,984.69 | 125,314.58 | -0.21 | 0.37 | 0.92 | -17,234.35 |  |  |  |
+| quarter_hour | B_cost | B_ridge_slippage_3 | cost_sensitivity | 430.00 | 124,472.18 | 182,473.28 | 289.47 | 0.77 | 0.82 | 2.90 | 3,679.92 | 6,688.69 | 48,586.72 | 2.17 | 0.45 | 1.36 | -18,045.12 |  |  |  |
+| main | B_cost | B_ridge_slippage_5 | cost_sensitivity | 637.00 | -90,683.52 | -38,427.90 | -142.36 | -0.95 | -0.99 | -1.87 | 2,798.75 | 4,862.66 | 130,600.63 | -0.40 | 0.29 | 0.79 | -13,474.65 |  |  |  |
+| quarter_hour | B_cost | B_ridge_slippage_5 | cost_sensitivity | 430.00 | 16,889.28 | 54,729.10 | 39.28 | 0.18 | 0.18 | 0.57 | 2,332.57 | 4,537.47 | 61,465.55 | 0.23 | 0.39 | 1.07 | -13,270.62 |  |  |  |
+| main | battery | BESS_perfect_foresight_actual | perfect_foresight | 639.00 | 1,217,451.46 | 1,216,815.27 | 1,905.24 | 26.24 | 9.96 |  | -375.18 | -261.30 | 0.00 |  | 1.00 |  | 46.01 | 6.95 | 69,541.44 | 0.63 |
+| main | battery | BESS_perfect_foresight_rolling_actual | perfect_foresight | 639.00 | 1,296,489.22 | 1,298,234.19 | 2,028.93 | 26.74 | 10.37 | 869.65 | -349.81 | -131.48 | 811.90 | 912.13 | 0.99 | 723.58 | -811.90 | 7.41 | 74,056.11 | 0.67 |
+| main | battery | BESS_forecast_daily_xgboost | tradeable | 639.00 | 1,103,507.17 | 1,104,277.70 | 1,726.93 | 24.55 | 8.83 | 2,251.01 | -225.22 | -83.42 | 240.77 | 2,618.02 | 0.99 | 1,144.65 | -191.89 | 6.30 | 63,032.88 | 0.57 |
+| main | battery | BESS_rolling_horizon_xgboost | tradeable | 639.00 | 1,183,957.66 | 1,187,897.41 | 1,852.83 | 25.60 | 9.27 | 430.38 | -201.87 | 177.01 | 1,063.20 | 636.08 | 0.97 | 164.95 | -1,063.20 | 6.76 | 67,628.25 | 0.62 |
+| main | battery | BESS_greedy_xgboost | tradeable | 639.00 | 972,760.77 | 980,459.01 | 1,522.32 | 22.60 | 8.54 | 163.65 | 18.37 | 587.49 | 2,582.21 | 215.18 | 0.95 | 52.66 | -2,582.21 | 5.56 | 55,564.58 | 0.51 |
+| main | battery | BESS_forecast_daily_expert_arx | tradeable | 639.00 | 1,084,372.67 | 1,086,534.84 | 1,696.98 | 24.11 | 8.69 | 683.58 | -163.54 | 78.08 | 825.52 | 750.32 | 0.97 | 279.95 | -818.68 | 6.19 | 61,939.91 | 0.56 |
+| main | battery | BESS_forecast_daily_seasonal_naive | tradeable | 639.00 | 1,013,773.61 | 1,015,584.54 | 1,586.50 | 23.60 | 8.12 | 781.07 | -80.96 | 92.31 | 734.18 | 788.73 | 0.97 | 303.14 | -542.86 | 5.79 | 57,907.26 | 0.53 |
+| main | battery_cost | BESS_forecast_daily_xgboost_degradation_10 | cost_sensitivity | 639.00 | 1,013,302.46 | 1,014,550.93 | 1,585.76 | 22.58 | 8.18 | 1,207.31 | -127.30 | 16.75 | 294.70 | 1,964.01 | 0.98 | 552.06 | -277.70 | 5.79 | 57,880.34 | 0.53 |
+| main | battery_cost | BESS_forecast_daily_xgboost_degradation_20 | cost_sensitivity | 639.00 | 838,437.80 | 840,517.89 | 1,312.11 | 19.46 | 7.01 | 498.45 | 36.90 | 183.11 | 838.12 | 571.42 | 0.93 | 140.90 | -446.54 | 4.79 | 47,891.99 | 0.44 |
+| main | battery_cost | BESS_forecast_daily_xgboost_cost_per_leg_1 | cost_sensitivity | 639.00 | 1,079,980.61 | 1,080,870.02 | 1,690.11 | 23.94 | 8.65 | 1,863.01 | -192.92 | -54.65 | 307.08 | 2,008.87 | 0.99 | 891.93 | -215.34 | 6.17 | 61,689.03 | 0.56 |
+| main | battery_cost | BESS_forecast_daily_xgboost_cost_per_leg_2 | cost_sensitivity | 639.00 | 1,040,293.57 | 1,041,427.73 | 1,628.00 | 23.13 | 8.37 | 1,385.92 | -147.00 | -12.64 | 252.80 | 2,350.58 | 0.99 | 658.59 | -252.80 | 5.94 | 59,422.09 | 0.54 |
+| quarter_hour | battery | BESS_perfect_foresight_actual | perfect_foresight | 432.00 | 1,062,170.91 | 1,061,196.85 | 2,458.73 | 26.28 | 7.74 |  | -376.76 | -302.33 | 0.00 |  | 1.00 |  | 17.46 | 8.97 | 89,743.61 | 0.82 |
+| quarter_hour | battery | BESS_perfect_foresight_rolling_actual | perfect_foresight | 432.00 | 1,116,919.78 | 1,120,182.10 | 2,585.46 | 25.04 | 7.65 | 607.18 | -318.52 | 66.82 | 1,281.50 | 736.40 | 0.98 | 273.76 | -1,281.50 | 9.44 | 94,369.38 | 0.86 |
+| quarter_hour | battery | BESS_forecast_daily_naive_d1 | tradeable | 431.00 | 824,876.78 | 826,878.62 | 1,913.87 | 22.28 | 6.09 | 701.91 | -48.27 | 150.19 | 712.42 | 980.55 | 0.95 | 244.79 | -694.52 | 6.99 | 69,856.15 | 0.64 |
+| quarter_hour | battery | BESS_rolling_horizon_naive_d1 | tradeable | 431.00 | 875,409.36 | 886,881.04 | 2,031.11 | 19.51 | 6.12 | 108.82 | 796.92 | 1,435.39 | 4,040.54 | 183.48 | 0.90 | 23.53 | -2,607.25 | 7.41 | 74,135.60 | 0.68 |
+| quarter_hour | battery | BESS_greedy_naive_d1 | tradeable | 431.00 | 737,381.17 | 754,294.50 | 1,710.86 | 17.39 | 5.42 | 64.80 | 1,042.20 | 1,941.72 | 4,531.76 | 137.80 | 0.86 | 13.88 | -4,531.76 | 6.24 | 62,446.43 | 0.57 |
+| quarter_hour | battery | BESS_forecast_daily_qh_level_ml_shape | tradeable | 395.00 | 833,326.74 | 833,777.49 | 2,109.69 | 23.98 | 6.23 | 3,200.91 | -152.90 | -33.53 | 191.96 | 4,011.48 | 0.99 | 1,849.76 | -191.96 | 7.70 | 77,003.61 | 0.70 |
+| quarter_hour | battery | BESS_rolling_horizon_qh_level_ml_shape | tradeable | 395.00 | 883,469.64 | 889,620.85 | 2,236.63 | 23.48 | 6.33 | 267.84 | -73.56 | 407.52 | 2,051.77 | 397.89 | 0.95 | 107.68 | -2,051.77 | 8.16 | 81,637.07 | 0.74 |
+| quarter_hour | battery | BESS_greedy_qh_level_ml_shape | tradeable | 395.00 | 766,908.92 | 775,483.41 | 1,941.54 | 21.35 | 5.99 | 185.22 | -15.13 | 554.72 | 2,073.77 | 341.73 | 0.95 | 69.94 | -2,073.77 | 7.09 | 70,866.27 | 0.65 |
+| quarter_hour | battery | BESS_forecast_daily_qh_level_flat | tradeable | 395.00 | 768,439.17 | 769,109.77 | 1,945.42 | 23.96 | 6.14 | 1,958.99 | -148.27 | -25.27 | 275.65 | 2,575.99 | 0.98 | 1,000.11 | -275.65 | 7.10 | 71,007.67 | 0.65 |
+
+### Capital-charge coverage, tradeable battery runs
+
+Annualised P&L divided by the yearly capital charge for each WACC / lifetime
+pair. 1.0 means the day-ahead trading P&L just pays the capital cost, before
+any operating cost.
+
+```
+       study                               strategy  annualised_pnl_eur  5% / 10y  5% / 15y  5% / 20y  7% / 10y  7% / 15y  7% / 20y  9% / 10y  9% / 15y  9% / 20y
+        main            BESS_forecast_daily_xgboost          630328.823     0.487     0.654     0.786     0.443     0.574     0.668     0.405     0.508     0.575
+        main           BESS_rolling_horizon_xgboost          676282.547     0.522     0.702     0.843     0.475     0.616     0.716     0.434     0.545     0.617
+        main                    BESS_greedy_xgboost          555645.821     0.429     0.577     0.692     0.390     0.506     0.589     0.357     0.448     0.507
+        main         BESS_forecast_daily_expert_arx          619399.102     0.478     0.643     0.772     0.435     0.564     0.656     0.398     0.499     0.565
+        main     BESS_forecast_daily_seasonal_naive          579072.565     0.447     0.601     0.722     0.407     0.527     0.613     0.372     0.467     0.529
+quarter_hour           BESS_forecast_daily_naive_d1          698561.541     0.539     0.725     0.871     0.491     0.636     0.740     0.448     0.563     0.638
+quarter_hour          BESS_rolling_horizon_naive_d1          741355.957     0.572     0.770     0.924     0.521     0.675     0.785     0.476     0.598     0.677
+quarter_hour                   BESS_greedy_naive_d1          624464.331     0.482     0.648     0.778     0.439     0.569     0.662     0.401     0.503     0.570
+quarter_hour  BESS_forecast_daily_qh_level_ml_shape          770036.102     0.595     0.799     0.960     0.541     0.701     0.816     0.494     0.621     0.703
+quarter_hour BESS_rolling_horizon_qh_level_ml_shape          816370.678     0.630     0.847     1.017     0.573     0.744     0.865     0.524     0.658     0.745
+quarter_hour          BESS_greedy_qh_level_ml_shape          708662.671     0.547     0.736     0.883     0.498     0.645     0.751     0.455     0.571     0.647
+quarter_hour      BESS_forecast_daily_qh_level_flat          710076.704     0.548     0.737     0.885     0.499     0.647     0.752     0.456     0.572     0.648
+```
 
 ### Skipped days
 
@@ -298,6 +353,8 @@ shows how much of Strategy B rests on those prints.
 |---|---|---|---|
 | main | B_ridge | ridge features missing | 2 |
 | main | B_ridge_ex_flagged | ridge features missing | 2 |
+| main | B_ridge_slippage_3 | ridge features missing | 2 |
+| main | B_ridge_slippage_5 | ridge features missing | 2 |
 | quarter_hour | BESS_forecast_daily_naive_d1 | forecast incomplete | 1 |
 | quarter_hour | BESS_forecast_daily_naive_d1 | realised price_da_q incomplete | 1 |
 | quarter_hour | BESS_forecast_daily_qh_level_flat | forecast incomplete | 38 |
@@ -315,6 +372,10 @@ shows how much of Strategy B rests on those prints.
 | quarter_hour | B_ridge | ridge features missing | 2 |
 | quarter_hour | B_ridge_ex_flagged | realised price_da_q incomplete | 1 |
 | quarter_hour | B_ridge_ex_flagged | ridge features missing | 2 |
+| quarter_hour | B_ridge_slippage_3 | realised price_da_q incomplete | 1 |
+| quarter_hour | B_ridge_slippage_3 | ridge features missing | 2 |
+| quarter_hour | B_ridge_slippage_5 | realised price_da_q incomplete | 1 |
+| quarter_hour | B_ridge_slippage_5 | ridge features missing | 2 |
 | quarter_hour | B_seasonal_mean | realised price_da_q incomplete | 1 |
 | quarter_hour | B_seasonal_mean_ex_flagged | realised price_da_q incomplete | 1 |
 
@@ -410,18 +471,18 @@ perfect_foresight quarter_hour_mtu   432          432    3348581.000            
 
 ```
            study              mode          forecast  days  days_skipped  total_pnl_eur  mean_daily_pnl_eur  cycles_per_day  end_energy_mwh
- hourly_mtu_test perfect_foresight            actual   639             0    1231781.345            1927.670           1.506            10.0
- hourly_mtu_test    forecast_daily           xgboost   639             0    1116976.200            1748.007           1.496            10.0
- hourly_mtu_test   rolling_horizon           xgboost   639             0    1196788.560            1872.909           1.413             1.0
- hourly_mtu_test            greedy           xgboost   639             0     980561.823            1534.526           0.817             1.0
- hourly_mtu_test    forecast_daily        expert_arx   639             0    1098519.201            1719.122           1.546            10.0
- hourly_mtu_test    forecast_daily    seasonal_naive   639             0    1028156.569            1609.009           1.501            10.0
-quarter_hour_mtu perfect_foresight            actual   432             0    1072820.467            2483.381           1.659            10.0
-quarter_hour_mtu    forecast_daily          naive_d1   431             1     835346.591            1938.159           1.659            10.0
-quarter_hour_mtu   rolling_horizon          naive_d1   431             1     885130.045            2053.666           1.619             1.0
-quarter_hour_mtu            greedy          naive_d1   431             1     742206.964            1722.058           0.749             1.0
-quarter_hour_mtu    forecast_daily qh_level_ml_shape   395            37     842492.244            2132.892           1.694            10.0
-quarter_hour_mtu   rolling_horizon qh_level_ml_shape   395            37     892344.499            2259.100           1.643             1.0
-quarter_hour_mtu            greedy qh_level_ml_shape   395            37     771703.337            1953.679           0.812             1.0
-quarter_hour_mtu    forecast_daily     qh_level_flat   395            37     776115.894            1964.850           1.407            10.0
+ hourly_mtu_test perfect_foresight            actual   639             0    1217451.464            1905.245           1.491            10.0
+ hourly_mtu_test    forecast_daily           xgboost   639             0    1103507.172            1726.928           1.480            10.0
+ hourly_mtu_test   rolling_horizon           xgboost   639             0    1183957.664            1852.829           1.402             1.0
+ hourly_mtu_test            greedy           xgboost   639             0     972760.767            1522.317           0.817             1.0
+ hourly_mtu_test    forecast_daily        expert_arx   639             0    1084372.674            1696.984           1.529            10.0
+ hourly_mtu_test    forecast_daily    seasonal_naive   639             0    1013773.614            1586.500           1.486            10.0
+quarter_hour_mtu perfect_foresight            actual   432             0    1062170.907            2458.729           1.635            10.0
+quarter_hour_mtu    forecast_daily          naive_d1   431             1     824876.778            1913.867           1.636            10.0
+quarter_hour_mtu   rolling_horizon          naive_d1   431             1     875409.363            2031.112           1.596             1.0
+quarter_hour_mtu            greedy          naive_d1   431             1     737381.168            1710.861           0.749             1.0
+quarter_hour_mtu    forecast_daily qh_level_ml_shape   395            37     833326.740            2109.688           1.672            10.0
+quarter_hour_mtu   rolling_horizon qh_level_ml_shape   395            37     883469.637            2236.632           1.619             1.0
+quarter_hour_mtu            greedy qh_level_ml_shape   395            37     766908.918            1941.542           0.812             1.0
+quarter_hour_mtu    forecast_daily     qh_level_flat   395            37     768439.173            1945.416           1.387            10.0
 ```
