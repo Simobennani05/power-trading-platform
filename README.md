@@ -223,6 +223,7 @@ window. Solved with PuLP and HiGHS.
 | Mode | Decides on |
 |---|---|
 | `perfect_foresight` | realised prices (upper bound) |
+| `perfect_foresight_rolling` | realised prices of D and D+1, rolling rule (bound for `rolling_horizon`, backtest engine) |
 | `forecast_daily` | the D-1 12:00 forecast of day D; back to 50 % each night |
 | `rolling_horizon` | a 48-hour window from the real state of charge; commits day D only (day D+1 uses the day-D forecast profile, an assumption) |
 | `greedy` | charge in the cheapest, discharge in the dearest forecast intervals (benchmark) |
@@ -252,101 +253,124 @@ Table 1). Details: [docs/BACKTEST.md](docs/BACKTEST.md).
 
 ## Results
 
-Data as published up to 2026-12-06. Full tables, skipped days and the
+Data as published up to 2026-12-07. Full tables, skipped days and the
 workflow runs that produced them: [docs/RESULTS.md](docs/RESULTS.md).
 
 ### Forecasting (test 2024-01 to 2025-09, `day_ahead`, forecast)
 
 | Model | MAE (EUR/MWh) | RMSE | rMAE vs seasonal naive |
 |---|---:|---:|---:|
-| XGBoost | 18.79 | 31.25 | 0.577 |
-| LightGBM | 18.90 | 31.10 | 0.581 |
-| Random forest | 18.99 | 31.77 | 0.583 |
-| Expert ARX | 19.93 | 32.22 | 0.612 |
-| Linear | 20.55 | 32.47 | 0.632 |
-| Naive (D-1) | 27.06 | 42.74 | 0.831 |
-| Seasonal naive (D-7) | 32.55 | 52.54 | 1.000 |
+| XGBoost | 18.84 | 31.21 | 0.579 |
+| LightGBM | 18.90 | 31.32 | 0.581 |
+| Random forest | 19.05 | 31.56 | 0.585 |
+| Expert ARX | 19.92 | 32.21 | 0.612 |
+| Linear | 20.55 | 32.46 | 0.631 |
+| Naive (D-1) | 27.07 | 42.74 | 0.832 |
+| Seasonal naive (D-7) | 32.55 | 52.53 | 1.000 |
 
 The three tree models beat expert ARX (Diebold-Mariano p ≤ 0.002) and are
-not distinguishable from each other (p ≥ 0.14). With wind and solar
+not distinguishable from each other (p ≥ 0.11). With wind and solar
 forecasts that are only published after gate closure, XGBoost's MAE would
-fall to 14.10, which is about 25 % lower; this sensitivity run is not tradeable.
+fall to 14.08, which is about 25 % lower; this sensitivity run is not tradeable.
 
 ### 15-minute forecast (test from 2026-01-01, 336 days, `day_ahead_qh`)
 
 | Model | MAE (EUR/MWh) | RMSE | rMAE vs seasonal naive |
 |---|---:|---:|---:|
-| Level + ML shape | 27.11 | 45.67 | 0.577 |
-| Level + 7-day mean shape | 27.18 | 45.72 | 0.579 |
-| Level + D-1 shape | 27.51 | 46.24 | 0.586 |
-| Flat hourly level | 28.28 | 46.92 | 0.602 |
-| Naive (same quarter-hour, D-1) | 35.66 | 59.82 | 0.759 |
-| Seasonal naive (D-7) | 46.98 | 73.21 | 1.000 |
+| Level + ML shape | 26.79 | 44.65 | 0.570 |
+| Level + 7-day mean shape | 26.85 | 44.70 | 0.571 |
+| Level + D-1 shape | 27.19 | 45.24 | 0.578 |
+| Flat hourly level | 27.95 | 45.93 | 0.595 |
+| Naive (same quarter-hour, D-1) | 35.67 | 59.82 | 0.759 |
+| Seasonal naive (D-7) | 47.00 | 73.23 | 1.000 |
 
 Most of the gain over the naive forecasts comes from the hourly level. The
 shape adds a further 1.2 EUR/MWh: on the shape alone the ML model's MAE is
-5.42 against 8.25 for a flat hour and 5.60 for the 7-day mean shape. Every
+5.41 against 8.25 for a flat hour and 5.59 for the 7-day mean shape. Every
 model with the hourly level beats both naive forecasts, and every shape beats
-the flat level (Diebold-Mariano p < 0.001). The ML shape is not significantly better than the
-7-day mean shape (p = 0.07), and in validation (November and December 2025)
-the mean shape had the slightly lower MAE.
+the flat level (Diebold-Mariano p < 0.001). The ML shape is not significantly
+better than the 7-day mean shape (p = 0.11), and in validation (November and
+December 2025) the mean shape had the slightly lower MAE.
 
 ### Strategies and battery (backtest engine, simulated after costs)
 
-Hourly products, 2024-01-01 to 2025-09-30:
+Hourly products, 2024-01-01 to 2025-09-30 (639 days). Each share of perfect
+foresight is on the days both runs traded, against the matching bound: the
+rolling perfect-foresight run for rolling horizon, the run that returns to
+50 % every night for the other modes.
 
-| Strategy | Total P&L (EUR) | Share of perfect foresight | Sharpe | Max drawdown (EUR) | Worst day (EUR) |
-|---|---:|---:|---:|---:|---:|
-| A, XGBoost | 2,283,089 | 92 % | 30.0 | 1,307 | −1,307 |
-| A, expert ARX | 2,248,172 | 90 % | 30.7 | 1,437 | −1,437 |
-| A, perfect foresight | 2,491,458 | — | — | — | — |
-| B, ridge | 214,273 | 5 % | 1.3 | 54,662 | −17,688 |
-| B, seasonal mean | 129,792 | 3 % | 0.5 | 127,935 | −126,055 |
-| Battery, rolling horizon, XGBoost | 1,176,281 | 95 % | 25.4 | 1,774 | −1,774 |
-| Battery, daily, XGBoost | 1,099,690 | 89 % | 24.8 | 269 | −253 |
-| Battery, greedy, XGBoost | 970,076 | 79 % | 23.2 | 2,315 | −2,315 |
-| Battery, perfect foresight | 1,231,781 | — | — | — | — |
+| Strategy | Total P&L (EUR) | Share of perfect foresight | Sharpe | Max drawdown (EUR) | Worst day (EUR) | P&L without 5 worst days (EUR) |
+|---|---:|---:|---:|---:|---:|---:|
+| Battery, rolling horizon, XGBoost | 1,196,789 | 91 % | 25.9 | 1,084 | −1,084 | 1,200,684 |
+| Battery, daily, XGBoost | 1,116,976 | 91 % | 24.8 | 190 | −184 | 1,117,737 |
+| Battery, greedy, XGBoost | 980,562 | 80 % | 22.8 | 2,575 | −2,575 | 988,223 |
+| Battery, perfect foresight, rolling | 1,309,881 | — | — | — | — | — |
+| Battery, perfect foresight, daily | 1,231,781 | — | — | — | — | — |
+| B, ridge | 214,273 | 5 % | 1.3 | 54,662 | −17,688 | 279,535 |
+| B, seasonal mean | 129,792 | 3 % | 0.5 | 127,935 | −126,055 | 372,271 |
+| B, ridge, flagged quarter-hours dropped (sensitivity) | 121,715 | — | — | — | — | — |
+| B, seasonal mean, flagged quarter-hours dropped (sensitivity) | 41,693 | — | — | — | — | — |
 
-15-minute products, 2025-10-01 to the last complete day (about 430 days):
+Strategy A is an idealised shape trade (see below), so it is reported as the
+value of the forecast only:
+
+| Strategy A signal | Total P&L (EUR) | Share of perfect foresight |
+|---|---:|---:|
+| XGBoost | 2,290,143 | 92 % |
+| Expert ARX | 2,248,186 | 90 % |
+| Perfect foresight | 2,491,458 | — |
+
+15-minute products, 2025-10-01 to 2026-12-07 (432 days):
 
 | Strategy | Total P&L (EUR) | Share of perfect foresight |
 |---|---:|---:|
-| B, ridge | 145,992 | 5 % |
-| B, seasonal mean | 138,633 | 4 % |
-| Battery, perfect foresight | 1,065,336 | — |
+| B, ridge | 305,206 | 9 % |
+| B, seasonal mean | 92,058 | 3 % |
+| B, ridge, flagged quarter-hours dropped (sensitivity) | 184,872 | — |
+| B, seasonal mean, flagged quarter-hours dropped (sensitivity) | 102,933 | — |
+| Battery, perfect foresight, rolling | 1,127,169 | — |
+| Battery, perfect foresight, daily | 1,072,820 | — |
 
-Battery on the 15-minute auction, same 391 days from 2025-11-01 (the
-15-minute model starts with its validation period):
+Battery on the 15-minute auction, test period of the 15-minute model only
+(334 days from 2026-01-01, so no validation month is included):
 
 | Battery mode and forecast | Total P&L (EUR) | Share of perfect foresight |
 |---|---:|---:|
-| Rolling horizon, 15-minute model | 884,333 | 91 % |
-| Daily, 15-minute model | 832,805 | 86 % |
-| Rolling horizon, previous-day price | 808,713 | 83 % |
-| Greedy, 15-minute model | 769,332 | 79 % |
-| Daily, flat hourly level | 765,150 | 79 % |
-| Daily, previous-day price | 761,632 | 78 % |
-| Perfect foresight | 970,660 | — |
+| Rolling horizon, 15-minute model | 840,424 | 87 % |
+| Daily, 15-minute model | 794,839 | 87 % |
+| Rolling horizon, previous-day price | 779,284 | 81 % |
+| Daily, flat hourly level | 735,037 | 80 % |
+| Daily, previous-day price | 732,351 | 80 % |
+| Greedy, 15-minute model | 727,177 | 79 % |
+| Perfect foresight, rolling | 962,403 | — |
+| Perfect foresight, daily | 915,276 | — |
 
 How to read these numbers:
 
-* **Battery.** Forecast-driven dispatch keeps 89–95 % of the perfect-foresight
-  value. On the assumed capex of EUR 10 million that is about 6.4–6.8 % a year
-  before fixed operating costs, grid fees and taxes (perfect foresight 7.0 %).
-  The battery's forecast modes ran on 631 of the 639 days (8 days had
-  incomplete forecasts), so the shares slightly understate them.
-* **15-minute battery.** The 15-minute model adds about 7 percentage points of
-  the perfect-foresight value over the previous day's prices, about
-  EUR 71,000–76,000 on the same 391 days. The flat hourly level alone earns no
-  more than the previous-day price, so the gain comes from the intra-hour shape.
-* **Strategy A** shows very high Sharpe ratios because the daily price shape
-  (cheap night and midday, dear evening) is predictable and the strategy is
-  idealised: it assumes an asset that can shift any energy between any hours
-  at no loss. Read it as the value of the forecast, not as a tradeable book.
-* **Strategy B** earns a thin edge on large volumes and has heavy tails. Its
-  worst day (−126,055 EUR, seasonal mean) comes from one intraday price spike,
-  and the ID-AEP spread has a standard deviation of 87–163 EUR/MWh by year.
-  Its result depends strongly on the slippage assumption.
+* **Battery.** Forecast-driven dispatch keeps 91 % of the value of its
+  perfect-foresight bound, in both the daily and the rolling mode. Rolling
+  horizon earns more in total because it may carry energy across days, and so
+  does its bound. On the assumed capex of EUR 10 million that is about
+  6.4–6.8 % a year before fixed operating costs, grid fees and taxes
+  (perfect foresight 7.0 % daily, 7.5 % rolling).
+* **15-minute battery.** On the test days, the 15-minute model adds about
+  6–7 percentage points of the perfect-foresight value over the previous
+  day's prices, about EUR 61,000–62,000. The flat hourly level alone earns no
+  more than the previous-day price, so the gain comes from the intra-hour
+  shape. From 2025-11-01 (395 days, including the validation months) the
+  shares are 86 % against 78–79 %.
+* **Strategy A** assumes an asset that can shift any energy between any hours
+  at no loss, which does not exist. Read it as the value of the forecast, not
+  as a tradeable book; risk ratios are left out for that reason.
+* **Strategy B** earns a thin edge on large volumes and rests on rare extreme
+  intraday prints. ID-AEP holds 61 values outside −500 to 5,000 EUR/MWh
+  (−4,588 to 9,812). The seasonal mean's whole hourly-period profit is about
+  one bad day (−126,055 EUR), and dropping the flagged quarter-hours cuts its
+  profit by two thirds; for ridge it falls by 43 % (hourly) and 39 %
+  (15-minute). One newly published day, 2026-12-07, moved the standalone
+  15-minute totals by about +159,000 EUR (ridge) and −47,000 EUR (seasonal
+  mean) compared with the run a day earlier. The result also depends strongly
+  on the slippage assumption. Do not read it as a stable edge.
 * Perfect-foresight rows are bounds, not results.
 
 ## Dashboard
@@ -391,7 +415,8 @@ RUN_LIVE=1 pytest -m live # contract tests against the real APIs
 Key tests: no-look-ahead checks on features and on the backtest's
 point-in-time view (corruption tests), walk-forward fold boundaries, MILP
 feasibility via the independent checker, the backtest engine reproducing the
-standalone Strategy A and battery results exactly, risk metrics on hand-computed cases, and every
+standalone Strategy A and battery results exactly, lags across the spring clock change,
+the rolling perfect-foresight run bounding rolling horizon, risk metrics on hand-computed cases, and every
 dashboard page on synthetic outputs, on empty storage and on real outputs.
 
 ## Limitations

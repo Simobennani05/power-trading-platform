@@ -32,6 +32,7 @@ from powertrade.config import PlatformConfig, load_config, resolve_path
 from powertrade.config.loader import PROJECT_ROOT
 from powertrade.data.availability import day_ahead_decision_time
 from powertrade.data.data_loader import load_market_data
+from powertrade.data.timeutils import last_complete_day as _last_complete_day
 from powertrade.optimization.battery import BatteryParams
 from powertrade.risk.metrics import by_period, exposure_profile, risk_metrics
 from powertrade.trading.experiment import (
@@ -56,6 +57,9 @@ class BacktestPeriods(_Strict):
     main_end: dt.date
     quarter_hour_start: dt.date
     quarter_hour_end: dt.date | None = None
+    # First test day of the 15-minute forecast: the same-day comparison is also
+    # reported from here, so that no validation month enters it.
+    quarter_hour_test_start: dt.date | None = None
 
 
 class ReportConfig(_Strict):
@@ -80,6 +84,7 @@ class Job:
     days: list[dt.date]
     family: str
     capital_eur: float | None = None
+    label: str | None = None  # default: perfect_foresight or tradeable
 
 
 def build_market(
@@ -114,10 +119,8 @@ def build_market(
 
 
 def last_complete_day(series: pd.Series, tz: str) -> dt.date:
-    idx = pd.DatetimeIndex(series.dropna().index)
-    last = idx.max().tz_convert(tz)
-    # The last day may be partly published; stop the day before it.
-    return last.date() - dt.timedelta(days=1)
+    """Last local day with every quarter-hour present (the rule all studies share)."""
+    return _last_complete_day(series, 15, tz)
 
 
 def build_jobs(
@@ -171,14 +174,29 @@ def build_jobs(
                     perfect_foresight=pf,
                 )
                 jobs.append(Job(strat, study, days, "B"))
+        envelope = (cfg.market.price_floor_eur_mwh, cfg.market.price_cap_eur_mwh)
+        for model in ("seasonal_mean", "ridge"):
+            for study, days in (("main", main_days), ("quarter_hour", qh_days)):
+                strat = SpreadTrade(
+                    f"B_{model}_ex_flagged",
+                    model,
+                    b,
+                    costs,
+                    qh_start,
+                    sb.ridge_alpha,
+                    sb.min_train_days,
+                    exclude_outside=envelope,
+                )
+                jobs.append(Job(strat, study, days, "B_sensitivity", label="sensitivity"))
     battery_main = [
         ("perfect_foresight", "price_da_h"),
+        ("perfect_foresight_rolling", "price_da_h"),
         ("forecast_daily", f"fc:{primary}"),
         ("rolling_horizon", f"fc:{primary}"),
         ("greedy", f"fc:{primary}"),
     ] + [("forecast_daily", f"fc:{m}") for m in models if m != primary]
     for mode, signal in battery_main:
-        label = signal.removeprefix("fc:") if mode != "perfect_foresight" else "actual"
+        label = signal.removeprefix("fc:") if not mode.startswith("perfect") else "actual"
         jobs.append(
             Job(
                 BatteryDispatch(f"BESS_{mode}_{label}", mode, bat, signal),
@@ -190,6 +208,7 @@ def build_jobs(
         )
     battery_qh = [
         ("perfect_foresight", "price_da_q", "actual"),
+        ("perfect_foresight_rolling", "price_da_q", "actual"),
         ("forecast_daily", "naive_d1", "naive_d1"),
         ("rolling_horizon", "naive_d1", "naive_d1"),
         ("greedy", "naive_d1", "naive_d1"),
@@ -223,34 +242,57 @@ def markdown_table(frame: pd.DataFrame) -> str:
     return "\n".join([header, sep, *rows])
 
 
-def common_day_comparison(daily: pd.DataFrame) -> pd.DataFrame:
+def _matching_bound(strategy: str, bounds: list[str]) -> str | None:
+    """Perfect-foresight run that bounds ``strategy``.
+
+    Rolling-horizon dispatch may carry energy across days, so it is compared
+    with the rolling perfect-foresight run; every other strategy with the run
+    that returns to its start state each night.
+    """
+    rolling = [b for b in bounds if "rolling" in b]
+    daily = [b for b in bounds if "rolling" not in b]
+    if "rolling_horizon" in strategy and rolling:
+        return rolling[0]
+    if strategy in bounds:
+        return strategy
+    return daily[0] if daily else None
+
+
+def common_day_comparison(
+    daily: pd.DataFrame, start: dt.date | None = None, study_suffix: str = ""
+) -> pd.DataFrame:
     """Total P&L of each strategy on the days every strategy of its family traded.
 
     Strategies of one family can skip different days (for example a forecast
     that starts later); comparing totals over different days would mislead.
-    ``share_of_perfect_foresight`` divides by the family's perfect-foresight
-    total on the same days.
+    ``share_of_perfect_foresight`` divides by the perfect-foresight run named in
+    ``bound`` (see :func:`_matching_bound`), on the same days. ``start`` keeps
+    only days on or after it (for example a forecast's test period).
     """
     rows = []
+    if start is not None:
+        daily = daily[pd.to_datetime(daily["day"]).dt.date >= start]
     for (study, family), part in daily.groupby(["study", "family"]):
         pnl = part.pivot_table(index="day", columns="strategy", values="pnl_eur")
         if pnl.shape[1] < 2:
             continue
         common = pnl.dropna()
-        pf = [s for s in part.loc[part["label"] == "perfect_foresight", "strategy"].unique()]
-        pf_total = float(common[pf[0]].sum()) if pf else float("nan")
+        bounds = sorted(part.loc[part["label"] == "perfect_foresight", "strategy"].unique())
         for strategy in pnl.columns:
             total = float(common[strategy].sum())
+            bound = _matching_bound(strategy, bounds)
+            bound_total = float(common[bound].sum()) if bound else float("nan")
             rows.append(
                 {
-                    "study": study,
+                    "study": f"{study}{study_suffix}",
                     "family": family,
                     "strategy": strategy,
                     "common_days": len(common),
                     "first_day": common.index.min().date() if len(common) else None,
                     "total_pnl_eur": total,
-                    "share_of_perfect_foresight": total / pf_total
-                    if pf_total > 0
+                    "bound": bound,
+                    "share_of_perfect_foresight": total / bound_total
+                    if bound_total > 0
                     else float("nan"),
                 }
             )
@@ -272,6 +314,7 @@ def write_report(
         "label",
         "days",
         "total_pnl_eur",
+        "pnl_ex_worst5_eur",
         "mean_daily_pnl_eur",
         "sharpe",
         "sortino",
@@ -293,7 +336,9 @@ def write_report(
         "All results come from the unified engine: decisions at D-1 12:00 Europe/Berlin "
         "from a point-in-time view of the data, settlement at realised prices. Rows "
         "labelled `perfect_foresight` decide with realised prices and are non-tradeable "
-        "upper bounds.",
+        "upper bounds. Rows labelled `sensitivity` (family `B_sensitivity`) settle nothing "
+        "in quarter-hours whose day-ahead price or ID-AEP lies outside the validation "
+        "envelope; they use settlement prices to do so and are not tradeable.",
         "",
         "## Assumptions",
         "",
@@ -315,7 +360,11 @@ def write_report(
         "## Same-day comparison",
         "",
         "Totals over the days on which every strategy of a family traded, so that "
-        "strategies with different skipped days compare on equal terms.",
+        "strategies with different skipped days compare on equal terms. Each share "
+        "divides by the perfect-foresight run in `bound`: rolling horizon by the "
+        "rolling perfect-foresight run, other modes by the run that returns to its "
+        "start state every night. Study `quarter_hour_test` repeats the 15-minute "
+        "comparison from the 15-minute forecast's first test day.",
         "",
         markdown_table(common.round(4)) if common is not None and len(common) else "None.",
         "",
@@ -371,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             len(res.daily),
             len(res.skipped),
         )
-        label = "perfect_foresight" if res.perfect_foresight else "tradeable"
+        label = job.label or ("perfect_foresight" if res.perfect_foresight else "tradeable")
         for day, reason in res.skipped.items():
             skips.append(
                 {"study": job.study, "strategy": res.strategy, "day": day, "reason": reason}
@@ -407,6 +456,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         daily["day"] = pd.to_datetime(daily["day"])
         daily.to_parquet(out / "daily_pnl.parquet", index=False)
         common = common_day_comparison(daily)
+        test_start = bcfg.periods.quarter_hour_test_start
+        if test_start is not None:
+            qh_test = common_day_comparison(
+                daily[daily["study"] == "quarter_hour"], test_start, "_test"
+            )
+            common = pd.concat([common, qh_test], ignore_index=True)
         common.to_csv(out / "common_days.csv", index=False)
     if exposure_frames:
         pd.concat(exposure_frames).to_csv(out / "exposure_profile.csv", index=False)
@@ -419,6 +474,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "strategy",
         "days",
         "total_pnl_eur",
+        "pnl_ex_worst5_eur",
         "sharpe",
         "sortino",
         "var_95_eur",

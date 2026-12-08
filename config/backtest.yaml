@@ -7,6 +7,9 @@ periods:
   main_end: "2025-10-01"          # exclusive
   quarter_hour_start: "2025-10-01"
   quarter_hour_end: null          # null: last complete day in the data
+  # First test day of the 15-minute forecast (config/forecasting_qh.yaml). The
+  # same-day comparison is repeated from this day so no validation month enters.
+  quarter_hour_test_start: "2026-01-01"
 
 # Capital base for the battery's percentage return. 500 EUR/kWh is the midpoint
 # of the 400-600 EUR/kWh range for large-scale battery storage in 2024 in

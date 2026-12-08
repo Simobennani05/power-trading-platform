@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pandas as pd
 import yaml
 from pydantic import BaseModel, ConfigDict
@@ -34,7 +35,11 @@ from powertrade.analysis import fundamentals
 from powertrade.config import PlatformConfig, load_config, resolve_path
 from powertrade.config.loader import PROJECT_ROOT
 from powertrade.data.data_loader import load_market_data
-from powertrade.data.timeutils import delivery_day_bounds_utc
+from powertrade.data.timeutils import (
+    delivery_day_bounds_utc,
+    last_complete_day,
+    previous_day_same_time,
+)
 from powertrade.optimization.battery import BatteryParams
 from powertrade.optimization.dispatch import run_dispatch
 from powertrade.trading import strategy_a, strategy_b
@@ -152,13 +157,10 @@ def _complete_days(series: pd.Series, tz: str) -> list[dt.date]:
 
 def previous_day_forecast(price: pd.Series, tz: str) -> pd.Series:
     """Naive forecast: same local time on D-1 (public at D-2 13:00, before D-1 12:00)."""
-    # Work on naive wall-clock times so that DST days shift cleanly; on the
-    # repeated autumn hour the first occurrence is used.
-    wall = pd.DatetimeIndex(price.index).tz_convert(tz).tz_localize(None)
-    by_wall = pd.Series(price.to_numpy(), index=wall)
-    by_wall = by_wall[~by_wall.index.duplicated()]
-    values = by_wall.reindex(wall - pd.Timedelta(days=1)).to_numpy()
-    return pd.Series(values, index=price.index, name="naive_d1")
+    # Wall-clock shift: on the repeated autumn hour the first occurrence is
+    # used; the spring gap takes the next hour of the previous day.
+    out = previous_day_same_time(price, pd.DatetimeIndex(price.index), tz)
+    return out.rename("naive_d1")
 
 
 def run_fundamentals(
@@ -212,9 +214,16 @@ def run_strategy_b(
     strategy_b.spread_statistics(spread, tz).to_csv(out / "spread_statistics.csv")
     first_spread_day = pd.DatetimeIndex(spread.index).tz_convert(tz).date.min()
     start = max(tcfg.periods.test_start, first_spread_day)
-    end_day = pd.DatetimeIndex(spread.index).tz_convert(tz).date.max()
-    test_days = [d for d in day_list(start, end_day + dt.timedelta(days=1))]
-    target_index = pd.DatetimeIndex(_window(qh, start, end_day + dt.timedelta(days=1), tz).index)
+    # Same rule as the backtest: trade only local days on which both the
+    # day-ahead price and ID-AEP are complete (a partly published last day is out).
+    end_day = min(
+        last_complete_day(qh["price_da"], 15, tz), last_complete_day(qh["id_aep"], 15, tz)
+    )
+    complete = set(_complete_days(spread, tz))
+    test_days = [d for d in day_list(start, end_day + dt.timedelta(days=1)) if d in complete]
+    window = pd.DatetimeIndex(_window(qh, start, end_day + dt.timedelta(days=1), tz).index)
+    window_days = np.asarray(window.tz_convert(tz).date)
+    target_index = window[np.isin(window_days, list(complete))]
     feats = strategy_b.spread_features(spread, pd.DatetimeIndex(qh.index), tz)
     extra = qh[["load_forecast"]] if "load_forecast" in qh else None
     s = tcfg.strategy_b

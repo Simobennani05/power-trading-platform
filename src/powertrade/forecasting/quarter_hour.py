@@ -51,6 +51,7 @@ from powertrade.config.loader import PROJECT_ROOT, config_fingerprint, load_conf
 from powertrade.config.models import PlatformConfig
 from powertrade.data.data_loader import load_market_data
 from powertrade.data.timeutils import delivery_day_bounds_utc
+from powertrade.data.timeutils import last_complete_day as _last_complete_day
 from powertrade.features.feature_engineering import PRICE, build_day_ahead_table
 from powertrade.features.quarter_hour import (
     _lookup,
@@ -114,16 +115,8 @@ def load_qh_config(path: str | Path | None = None) -> QHForecastConfig:
 
 
 def last_complete_day(series: pd.Series, tz: str) -> dt.date:
-    """Last local day whose every quarter-hour has a value."""
-    s = series.dropna()
-    days, _, _ = local_slots(pd.DatetimeIndex(s.index), tz)
-    counts = pd.Series(1, index=days).groupby(level=0).size()
-    for day in sorted(counts.index, reverse=True):
-        start = pd.Timestamp(day).tz_localize(tz)
-        end = pd.Timestamp(day + dt.timedelta(days=1)).tz_localize(tz)
-        if counts[day] == int((end - start).total_seconds() // 900):
-            return day  # type: ignore[no-any-return]
-    raise ValueError("no complete day")
+    """Last local day whose every quarter-hour has a value (shared rule)."""
+    return _last_complete_day(series, 15, tz)
 
 
 def naive_forecasts(price: pd.Series, tz: str) -> pd.DataFrame:
@@ -134,7 +127,7 @@ def naive_forecasts(price: pd.Series, tz: str) -> pd.DataFrame:
     out = {}
     for name, k in (("naive", 1), ("seasonal_naive", 7)):
         src = pd.Index([d - dt.timedelta(days=k) for d in days])
-        out[name] = _lookup(mat, src, slots)
+        out[name] = _lookup(mat, src, slots, tz)
     return pd.DataFrame(out, index=idx)
 
 

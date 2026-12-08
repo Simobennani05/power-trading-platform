@@ -57,3 +57,9 @@ def test_exposure_profile_by_season_and_hour() -> None:
     prof = exposure_profile(exp, "Europe/Berlin")
     assert set(prof.index.get_level_values("season")) == {"summer"}
     assert (prof["mean_abs_mw"] == 10.0).all()
+
+
+def test_pnl_without_worst_five_days() -> None:
+    pnl = pd.Series([10.0, -50.0, 3.0, -1.0, 7.0, -20.0, 2.0, -4.0])
+    m = risk_metrics(pnl)
+    assert m["pnl_ex_worst5_eur"] == 10.0 + 7.0 + 3.0

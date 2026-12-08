@@ -144,3 +144,23 @@ def test_res_forecasts_only_as_labelled_sensitivity(cfg: PlatformConfig) -> None
     strict = FeatureTable(**{**table.__dict__, "assumed_available": frozenset()})
     with pytest.raises(InformationLeakageError):
         assert_no_leakage(strict, cfg)
+
+
+def test_spring_gap_takes_lags_from_the_hour_after_the_gap(cfg: PlatformConfig) -> None:
+    """The 23-hour day has no 02:00: lags for 02:00 use 03:00 of the same source day."""
+    hourly = synthetic_hourly("2024-03-01", "2024-04-20")
+    table = build_day_ahead_table(hourly, cfg)
+    local = pd.DatetimeIndex(table.X.index).tz_convert("Europe/Berlin")
+    days = pd.Series(local.date, index=table.X.index)
+    # 2024-03-31 is the short day; its lags reach the following days.
+    for day, n_hours in (
+        (dt.date(2024, 3, 31), 23),
+        (dt.date(2024, 4, 1), 24),
+        (dt.date(2024, 4, 2), 24),
+        (dt.date(2024, 4, 3), 24),
+        (dt.date(2024, 4, 7), 24),
+    ):
+        assert int((days == day).sum()) == n_hours
+    row = table.X[(days == dt.date(2024, 4, 1)).to_numpy() & (local.hour == 2)].iloc[0]
+    src = pd.Timestamp("2024-03-31 03:00").tz_localize("Europe/Berlin").tz_convert("UTC")
+    assert row["price_d1_same_hour"] == pytest.approx(hourly.loc[src, "price_da"])
