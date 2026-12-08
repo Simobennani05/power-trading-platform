@@ -16,7 +16,7 @@ from powertrade.optimization.battery import (
     solve_dispatch,
 )
 from powertrade.optimization.checker import ScheduleViolationError, assert_feasible
-from powertrade.trading.experiment import previous_day_forecast
+from powertrade.trading.experiment import battery_params, previous_day_forecast
 from powertrade.visualization import charts, ui
 
 MODE_NOTES = {
@@ -162,7 +162,7 @@ def _live() -> None:
     if not isinstance(day, dt.date) or day not in set(days):
         st.warning("Prices for this day are incomplete; pick another day.")
         return
-    defaults = BatteryParams(**ctx.trading.battery.model_dump())
+    defaults = battery_params(ctx.trading)
     params = _params_form(defaults)
     if params is None:
         return
@@ -202,7 +202,8 @@ def _live() -> None:
         table["share_of_perfect_foresight"] = table["pnl_eur"] / pf if pf > 0 else float("nan")
     ui.table(table.round(3))
     st.caption(
-        "P&L = revenue at realised prices minus degradation cost. Perfect foresight is "
+        "P&L = revenue at realised prices minus degradation cost and exchange fees. "
+        "Perfect foresight is "
         "an upper bound that no trader could have achieved."
     )
     choice = st.selectbox("Show schedule", list(schedules))

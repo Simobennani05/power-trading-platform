@@ -9,9 +9,11 @@ import pandas as pd
 import pytest
 
 from powertrade.risk.metrics import (
+    annuity_factor,
     expected_shortfall,
     exposure_profile,
     max_drawdown,
+    monthly_sharpe,
     risk_metrics,
     value_at_risk,
 )
@@ -63,3 +65,27 @@ def test_pnl_without_worst_five_days() -> None:
     pnl = pd.Series([10.0, -50.0, 3.0, -1.0, 7.0, -20.0, 2.0, -4.0])
     m = risk_metrics(pnl)
     assert m["pnl_ex_worst5_eur"] == 10.0 + 7.0 + 3.0
+
+
+def test_annuity_factor() -> None:
+    # 7 % over 15 years: about 10.98 % of the investment a year.
+    assert annuity_factor(0.07, 15) == pytest.approx(0.07 / (1 - 1.07**-15))
+    assert annuity_factor(0.07, 15) == pytest.approx(0.1098, abs=1e-4)
+    assert annuity_factor(0.0, 10) == pytest.approx(0.1)
+
+
+def test_monthly_sharpe_uses_month_totals() -> None:
+    days = pd.date_range("2024-01-01", "2024-12-31", freq="D")
+    # Constant within a month, alternating 1 and 2 per day between months.
+    pnl = pd.Series([1.0 if d.month % 2 else 2.0 for d in days], index=days.date)
+    totals = pnl.groupby([days.year, days.month]).sum()
+    expected = totals.mean() / totals.std(ddof=1) * math.sqrt(12)
+    assert monthly_sharpe(pnl) == pytest.approx(expected)
+    assert math.isnan(monthly_sharpe(pnl.iloc[:200]))  # under 12 months
+
+
+def test_asset_measures_per_mw_and_capital_charge() -> None:
+    pnl = pd.Series([100.0, 300.0] * 10)
+    m = risk_metrics(pnl, 1e6, capacity_mw=2.0, annual_capital_charge_eur=146_000.0)
+    assert m["eur_per_mw_year"] == pytest.approx(200 * 365 / 2)
+    assert m["capital_charge_coverage"] == pytest.approx(200 * 365 / 146_000)

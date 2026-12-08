@@ -2,6 +2,8 @@
 
 Conventions:
 
+* ``sharpe_monthly`` uses calendar-month totals x sqrt(12): daily P&L is
+  seasonal and autocorrelated, so the daily ratio overstates risk-adjusted return.
 * Sharpe and Sortino are annualised ratios of daily P&L: mean / std x sqrt(365)
   (calendar days, since power is delivered every day). They are undefined (NaN)
   when the denominator is zero, never infinite.
@@ -59,8 +61,44 @@ def expected_shortfall(pnl: pd.Series, level: float) -> float:
     return float(-tail.mean())
 
 
-def risk_metrics(pnl: pd.Series, capital_eur: float | None = None) -> dict[str, float]:
-    """All headline metrics for one daily P&L series."""
+def annuity_factor(rate: float, years: float) -> float:
+    """Share of an investment to recover each year at ``rate`` over ``years`` (annuity)."""
+    if years <= 0:
+        raise ValueError("years must be positive")
+    if rate == 0:
+        return 1.0 / years
+    return float(rate / (1.0 - (1.0 + rate) ** -years))
+
+
+def monthly_sharpe(pnl: pd.Series) -> float:
+    """Sharpe ratio of calendar-month P&L totals x sqrt(12); NaN below 12 months.
+
+    Daily P&L of a battery or a shape trade is seasonal and autocorrelated, so
+    scaling a daily ratio by sqrt(365) overstates it. Monthly totals absorb most
+    of that dependence.
+    """
+    if pnl.empty:
+        return float("nan")
+    idx = pd.to_datetime(pd.Index(pnl.index))
+    monthly = pnl.groupby([idx.year, idx.month]).sum()
+    if len(monthly) < 12:
+        return float("nan")
+    return _ratio(float(monthly.mean()), float(monthly.std(ddof=1))) * math.sqrt(12)
+
+
+def risk_metrics(
+    pnl: pd.Series,
+    capital_eur: float | None = None,
+    *,
+    capacity_mw: float | None = None,
+    annual_capital_charge_eur: float | None = None,
+) -> dict[str, float]:
+    """All headline metrics for one daily P&L series.
+
+    For an asset (the battery), ``capital_eur`` gives the return on capital,
+    ``capacity_mw`` the P&L per MW and year, and ``annual_capital_charge_eur``
+    (capex x annuity factor) the share of the yearly capital cost the P&L covers.
+    """
     pnl = pnl.astype("float64").dropna()
     n = len(pnl)
     mean = float(pnl.mean()) if n else float("nan")
@@ -81,6 +119,7 @@ def risk_metrics(pnl: pd.Series, capital_eur: float | None = None) -> dict[str, 
         "annualised_pnl_eur": annual,
         "sharpe": _ratio(mean, std) * math.sqrt(DAYS_PER_YEAR),
         "sortino": _ratio(mean, downside_dev) * math.sqrt(DAYS_PER_YEAR),
+        "sharpe_monthly": monthly_sharpe(pnl),
         "var_95_eur": value_at_risk(pnl, 0.95),
         "es_95_eur": expected_shortfall(pnl, 0.95),
         "var_99_eur": value_at_risk(pnl, 0.99),
@@ -94,6 +133,10 @@ def risk_metrics(pnl: pd.Series, capital_eur: float | None = None) -> dict[str, 
     }
     if capital_eur:
         out["annual_return_pct"] = 100 * annual / capital_eur
+    if capacity_mw:
+        out["eur_per_mw_year"] = annual / capacity_mw
+    if annual_capital_charge_eur:
+        out["capital_charge_coverage"] = annual / annual_capital_charge_eur
     return out
 
 

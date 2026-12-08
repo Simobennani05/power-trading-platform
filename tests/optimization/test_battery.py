@@ -69,6 +69,21 @@ def test_efficiency_and_degradation_reduce_profit() -> None:
     assert out["pnl_eur"] == pytest.approx(expected, rel=1e-6)
 
 
+def test_trading_fee_is_charged_on_both_legs() -> None:
+    idx = day_index("2024-03-05")
+    prices = pd.Series(np.where(np.arange(24) < 12, 10.0, 100.0), index=idx)
+    params = ideal(trading_fee_eur_per_mwh=0.5)
+    sched = solve_dispatch(prices, params, 0.0, terminal_energy_mwh=0.0, tz=TZ)
+    out = settle(sched, prices, params)
+    # 2 MWh bought and 2 MWh sold, each paying 0.5 EUR/MWh.
+    assert out["fees_eur"] == pytest.approx(2.0)
+    assert out["pnl_eur"] == pytest.approx(2 * (100 - 10) - 2.0)
+    # A spread below the two-leg fee is not worth trading.
+    flat = pd.Series(np.where(np.arange(24) < 12, 10.0, 10.5), index=idx)
+    sched = solve_dispatch(flat, params, 0.0, terminal_energy_mwh=0.0, tz=TZ)
+    assert settle(sched, flat, params)["pnl_eur"] == pytest.approx(0.0, abs=1e-6)
+
+
 def test_negative_prices_do_not_cause_simultaneous_charge_and_discharge() -> None:
     idx = day_index("2024-06-02")
     prices = pd.Series(-50.0, index=idx)

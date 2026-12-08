@@ -13,6 +13,7 @@ METRIC_COLUMNS = [
     "total_pnl_eur",
     "annualised_pnl_eur",
     "sharpe",
+    "sharpe_monthly",
     "sortino",
     "var_95_eur",
     "es_95_eur",
@@ -22,6 +23,8 @@ METRIC_COLUMNS = [
     "profit_factor",
     "worst_day_eur",
     "annual_return_pct",
+    "eur_per_mw_year",
+    "capital_charge_coverage",
 ]
 
 
@@ -54,7 +57,10 @@ def render() -> None:
     ui.table(m[[c for c in METRIC_COLUMNS if c in m]].round(3))
     capex = ctx.backtest.battery_capex_eur_per_kwh
     st.caption(
-        "Sharpe and Sortino from daily P&L, annualised with the square root of 365. VaR and "
+        "Sharpe and Sortino from daily P&L, annualised with the square root of 365; daily "
+        "P&L is seasonal and autocorrelated, so this overstates them. Monthly Sharpe uses "
+        "calendar-month totals. For the battery, EUR per MW and year and the share of the "
+        "yearly capital charge covered (before operating costs) are the better guide. VaR and "
         "expected shortfall are daily losses (positive = loss), historical. Max drawdown is "
         "measured from zero."
         + (
@@ -65,9 +71,7 @@ def render() -> None:
     )
 
     d = daily[daily["study"] == study]
-    tradeable = [
-        s for s in m.index if m.loc[s, "label"] != "perfect_foresight" and s != "do_nothing"
-    ]
+    tradeable = [s for s in m.index if m.loc[s, "label"] == "tradeable" and s != "do_nothing"]
     ranked = sorted(tradeable, key=lambda s: -float(m.loc[s, "total_pnl_eur"]))
     choice = st.multiselect(
         "Strategies to compare", list(m.index), default=ranked[:3], max_selections=4

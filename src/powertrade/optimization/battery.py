@@ -4,7 +4,7 @@ For intervals ``t = 1..T`` of length ``dt`` hours, with charge power ``c_t``,
 discharge power ``d_t`` (MW, grid side), stored energy ``e_t`` (MWh) and a
 binary mode ``u_t``::
 
-    max   sum_t  p_t (d_t - c_t) dt  -  k_deg d_t dt  +  v_T e_T
+    max   sum_t  p_t (d_t - c_t) dt  -  k_deg d_t dt  -  k_fee (c_t + d_t) dt  +  v_T e_T
     s.t.  e_t = e_{t-1} + (eta_c c_t - d_t / eta_d) dt          (energy balance)
           0 <= c_t <= P u_t,   0 <= d_t <= P (1 - u_t)            (no simultaneous use)
           E soc_min <= e_t <= E soc_max
@@ -42,6 +42,9 @@ class BatteryParams:
     soc_target: float = 0.5
     max_cycles_per_day: float | None = None
     degradation_eur_per_mwh: float = 0.0
+    # Exchange fee and haircut per MWh bought or sold (both directions), the same
+    # per-leg day-ahead cost the trading strategies pay.
+    trading_fee_eur_per_mwh: float = 0.0
 
     def __post_init__(self) -> None:
         if self.power_mw <= 0 or self.energy_mwh <= 0:
@@ -108,7 +111,13 @@ def solve_dispatch(
     u = [prob.add_variable(f"u_{t}", cat="Binary") for t in range(n)]
 
     revenue = pulp.lpSum(
-        (p[t] * (d[t] - c[t]) - params.degradation_eur_per_mwh * d[t]) * dt_h for t in range(n)
+        (
+            p[t] * (d[t] - c[t])
+            - params.degradation_eur_per_mwh * d[t]
+            - params.trading_fee_eur_per_mwh * (c[t] + d[t])
+        )
+        * dt_h
+        for t in range(n)
     )
     prob += revenue + terminal_value_eur_per_mwh * e[n - 1]
 
@@ -198,11 +207,14 @@ def settle(schedule: pd.DataFrame, actual: pd.Series, params: BatteryParams) -> 
     revenue = float(np.sum(a * net * dt_h))
     discharged = float(schedule["discharge_mw"].sum() * dt_h)
     degradation = params.degradation_eur_per_mwh * discharged
+    charged = float(schedule["charge_mw"].sum() * dt_h)
+    fees = params.trading_fee_eur_per_mwh * (charged + discharged)
     return {
         "revenue_eur": revenue,
         "degradation_eur": degradation,
-        "pnl_eur": revenue - degradation,
-        "charged_mwh": float(schedule["charge_mw"].sum() * dt_h),
+        "fees_eur": fees,
+        "pnl_eur": revenue - degradation - fees,
+        "charged_mwh": charged,
         "discharged_mwh": discharged,
         "cycles": discharged / params.energy_mwh,
     }

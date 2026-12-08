@@ -18,7 +18,7 @@ import datetime as dt
 import logging
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pandas as pd
@@ -33,10 +33,10 @@ from powertrade.config.loader import PROJECT_ROOT
 from powertrade.data.availability import day_ahead_decision_time
 from powertrade.data.data_loader import load_market_data
 from powertrade.data.timeutils import last_complete_day as _last_complete_day
-from powertrade.optimization.battery import BatteryParams
-from powertrade.risk.metrics import by_period, exposure_profile, risk_metrics
+from powertrade.risk.metrics import annuity_factor, by_period, exposure_profile, risk_metrics
 from powertrade.trading.experiment import (
     TradingConfig,
+    battery_params,
     load_trading_config,
     quarter_hour_forecasts,
 )
@@ -66,10 +66,36 @@ class ReportConfig(_Strict):
     worst_days: int = 10
 
 
+class CapitalChargeConfig(_Strict):
+    """Yearly cost of the battery's capex as an annuity (assumptions, not quotes)."""
+
+    wacc: float = 0.07
+    lifetime_years: float = 15.0
+    # Grid reported next to the base case: every WACC x every lifetime.
+    wacc_grid: list[float] = [0.05, 0.07, 0.09]
+    lifetime_grid: list[float] = [10.0, 15.0, 20.0]
+
+
+class SensitivityConfig(_Strict):
+    """Cost assumptions re-run around the base case (labelled ``cost_sensitivity``)."""
+
+    battery_degradation_eur_per_mwh: list[float] = []
+    battery_cost_per_leg_eur_mwh: list[float] = []
+    strategy_b_slippage_eur_mwh: list[float] = []
+
+
 class BacktestConfig(_Strict):
     periods: BacktestPeriods
     battery_capex_eur_per_kwh: float | None = None
+    capital_charge: CapitalChargeConfig = CapitalChargeConfig()
+    sensitivity: SensitivityConfig = SensitivityConfig()
     report: ReportConfig = ReportConfig()
+
+    def annual_capital_charge(self, capex_eur: float | None) -> float | None:
+        if capex_eur is None:
+            return None
+        cc = self.capital_charge
+        return capex_eur * annuity_factor(cc.wacc, cc.lifetime_years)
 
 
 def load_backtest_config(path: str | Path | None = None) -> BacktestConfig:
@@ -85,6 +111,8 @@ class Job:
     family: str
     capital_eur: float | None = None
     label: str | None = None  # default: perfect_foresight or tradeable
+    capacity_mw: float | None = None
+    annual_capital_charge_eur: float | None = None
 
 
 def build_market(
@@ -140,12 +168,29 @@ def build_jobs(
     a = ShapeTradeParams(**tcfg.strategy_a.model_dump())
     sb = tcfg.strategy_b
     b = SpreadTradeParams(threshold_eur_mwh=sb.threshold_eur_mwh, position_mw=sb.position_mw)
-    bat = BatteryParams(**tcfg.battery.model_dump())
+    bat = battery_params(tcfg)
     capex = (
         bcfg.battery_capex_eur_per_kwh * bat.energy_mwh * 1000
         if bcfg.battery_capex_eur_per_kwh
         else None
     )
+    charge = bcfg.annual_capital_charge(capex)
+
+    def asset_job(
+        strategy: Strategy, study: str, days: list[dt.date], family: str, label: str | None = None
+    ) -> Job:
+        return Job(
+            strategy,
+            study,
+            days,
+            family,
+            capex,
+            label,
+            capacity_mw=bat.power_mw,
+            annual_capital_charge_eur=charge,
+        )
+
+    sens = bcfg.sensitivity
     primary = tcfg.forecasts.primary
     jobs: list[Job] = [Job(DoNothing(), "main", main_days, "benchmark")]
     for m in models:
@@ -188,6 +233,19 @@ def build_jobs(
                     exclude_outside=envelope,
                 )
                 jobs.append(Job(strat, study, days, "B_sensitivity", label="sensitivity"))
+        for slip in sens.strategy_b_slippage_eur_mwh:
+            slip_costs = costs.model_copy(update={"slippage_eur_mwh": slip})
+            for study, days in (("main", main_days), ("quarter_hour", qh_days)):
+                strat = SpreadTrade(
+                    f"B_ridge_slippage_{slip:g}",
+                    "ridge",
+                    b,
+                    slip_costs,
+                    qh_start,
+                    sb.ridge_alpha,
+                    sb.min_train_days,
+                )
+                jobs.append(Job(strat, study, days, "B_cost", label="cost_sensitivity"))
     battery_main = [
         ("perfect_foresight", "price_da_h"),
         ("perfect_foresight_rolling", "price_da_h"),
@@ -198,14 +256,24 @@ def build_jobs(
     for mode, signal in battery_main:
         label = signal.removeprefix("fc:") if not mode.startswith("perfect") else "actual"
         jobs.append(
-            Job(
+            asset_job(
                 BatteryDispatch(f"BESS_{mode}_{label}", mode, bat, signal),
                 "main",
                 main_days,
                 "battery",
-                capex,
             )
         )
+    sens_params = [
+        (f"degradation_{v:g}", replace(bat, degradation_eur_per_mwh=v))
+        for v in sens.battery_degradation_eur_per_mwh
+    ] + [
+        (f"cost_per_leg_{v:g}", replace(bat, trading_fee_eur_per_mwh=v))
+        for v in sens.battery_cost_per_leg_eur_mwh
+    ]
+    for tag, params in sens_params:
+        name = f"BESS_forecast_daily_{primary}_{tag}"
+        sens_battery = BatteryDispatch(name, "forecast_daily", params, f"fc:{primary}")
+        jobs.append(asset_job(sens_battery, "main", main_days, "battery_cost", "cost_sensitivity"))
     battery_qh = [
         ("perfect_foresight", "price_da_q", "actual"),
         ("perfect_foresight_rolling", "price_da_q", "actual"),
@@ -224,7 +292,7 @@ def build_jobs(
         battery_qh += [(mode, f"fc:{name}", name) for mode in modes]
     for mode, signal, label in battery_qh:
         battery = BatteryDispatch(f"BESS_{mode}_{label}", mode, bat, signal, "price_da_q", 15)
-        jobs.append(Job(battery, "quarter_hour", qh_days, "battery", capex))
+        jobs.append(asset_job(battery, "quarter_hour", qh_days, "battery"))
     return jobs
 
 
@@ -299,6 +367,28 @@ def common_day_comparison(
     return pd.DataFrame(rows)
 
 
+def capital_coverage_grid(
+    metrics: pd.DataFrame, capex_eur: float | None, cc: CapitalChargeConfig
+) -> pd.DataFrame:
+    """Share of the yearly capital charge each tradeable battery run covers.
+
+    One row per run, one column per WACC and lifetime. The P&L is before
+    operating costs, grid fees, taxes and balancing, so the shares are an upper
+    bound on what the trading result pays back.
+    """
+    if not capex_eur or metrics.empty or "annualised_pnl_eur" not in metrics:
+        return pd.DataFrame()
+    rows = metrics[(metrics["family"] == "battery") & (metrics["label"] == "tradeable")]
+    if rows.empty:
+        return pd.DataFrame()
+    grid = rows[["study", "strategy", "annualised_pnl_eur"]].copy()
+    for rate in cc.wacc_grid:
+        for years in cc.lifetime_grid:
+            charge = capex_eur * annuity_factor(rate, years)
+            grid[f"{rate:.0%} / {years:g}y"] = grid["annualised_pnl_eur"] / charge
+    return grid.reset_index(drop=True)
+
+
 def write_report(
     out: Path,
     metrics: pd.DataFrame,
@@ -306,6 +396,7 @@ def write_report(
     bcfg: BacktestConfig,
     skipped: pd.DataFrame,
     common: pd.DataFrame | None = None,
+    coverage: pd.DataFrame | None = None,
 ) -> None:
     cols = [
         "study",
@@ -317,6 +408,7 @@ def write_report(
         "pnl_ex_worst5_eur",
         "mean_daily_pnl_eur",
         "sharpe",
+        "sharpe_monthly",
         "sortino",
         "var_95_eur",
         "es_95_eur",
@@ -326,10 +418,13 @@ def write_report(
         "profit_factor",
         "worst_day_eur",
         "annual_return_pct",
+        "eur_per_mw_year",
+        "capital_charge_coverage",
     ]
     table = metrics[[c for c in cols if c in metrics]].copy()
     num = table.select_dtypes("number").columns
     table[num] = table[num].round(2)
+    cc = bcfg.capital_charge
     lines = [
         "# Backtest and risk report",
         "",
@@ -338,7 +433,9 @@ def write_report(
         "labelled `perfect_foresight` decide with realised prices and are non-tradeable "
         "upper bounds. Rows labelled `sensitivity` (family `B_sensitivity`) settle nothing "
         "in quarter-hours whose day-ahead price or ID-AEP lies outside the validation "
-        "envelope; they use settlement prices to do so and are not tradeable.",
+        "envelope; they use settlement prices to do so and are not tradeable. Rows "
+        "labelled `cost_sensitivity` (families `battery_cost` and `B_cost`) repeat a base "
+        "run with one cost assumption changed.",
         "",
         "## Assumptions",
         "",
@@ -350,8 +447,16 @@ def write_report(
         f"max {tcfg.battery.max_cycles_per_day} cycles/day.",
         f"* Battery return base: {bcfg.battery_capex_eur_per_kwh} EUR/kWh capex "
         "(Fraunhofer ISE LCOE study 2024, Table 1, midpoint of 400-600 EUR/kWh).",
-        "* Sharpe and Sortino: annualised daily ratios (x sqrt(365)). VaR and ES: "
-        "historical, daily, positive numbers are losses.",
+        f"* Battery day-ahead cost per MWh charged or discharged: {tcfg.costs.per_leg} "
+        "EUR/MWh (exchange fee plus bid-ask haircut, the same as the strategies).",
+        f"* Capital charge: capex x annuity factor at {cc.wacc:.0%} WACC over "
+        f"{cc.lifetime_years:g} years ({annuity_factor(cc.wacc, cc.lifetime_years):.1%} "
+        "of capex a year). `capital_charge_coverage` is annualised P&L divided by it; "
+        "the P&L is before operating costs, grid fees, taxes and balancing.",
+        "* Sharpe and Sortino: annualised daily ratios (x sqrt(365)). Daily P&L is "
+        "seasonal and autocorrelated, so this scaling overstates them; "
+        "`sharpe_monthly` uses calendar-month totals x sqrt(12) (NaN below 12 months). "
+        "VaR and ES: historical, daily, positive numbers are losses.",
         "",
         "## Metrics",
         "",
@@ -367,6 +472,14 @@ def write_report(
         "comparison from the 15-minute forecast's first test day.",
         "",
         markdown_table(common.round(4)) if common is not None and len(common) else "None.",
+        "",
+        "## Capital-charge coverage",
+        "",
+        "Annualised P&L of each tradeable battery run divided by the yearly capital "
+        "charge, for each WACC / lifetime pair. 1.0 means the trading P&L just pays "
+        "the capital cost, before any operating cost.",
+        "",
+        markdown_table(coverage.round(3)) if coverage is not None and len(coverage) else "None.",
         "",
         "## Skipped days",
         "",
@@ -430,7 +543,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         pnl = res.daily["pnl_eur"]
         pnl.index = pd.Index(res.daily.index, name="day")
         meta = {"study": job.study, "family": job.family, "strategy": res.strategy, "label": label}
-        metric_rows.append({**meta, **risk_metrics(pnl, job.capital_eur)})
+        metric_rows.append(
+            {
+                **meta,
+                **risk_metrics(
+                    pnl,
+                    job.capital_eur,
+                    capacity_mw=job.capacity_mw,
+                    annual_capital_charge_eur=job.annual_capital_charge_eur,
+                ),
+            }
+        )
         years = pd.Series([d.year for d in pnl.index], index=pnl.index)
         yearly = by_period(pnl, years, job.capital_eur).reset_index()
         for k, v in meta.items():
@@ -467,7 +590,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         pd.concat(exposure_frames).to_csv(out / "exposure_profile.csv", index=False)
     if worst:
         pd.concat(worst).to_csv(out / "worst_days.csv", index=False)
-    write_report(out, metrics, tcfg, bcfg, skipped, common)
+    capex = (
+        bcfg.battery_capex_eur_per_kwh * tcfg.battery.energy_mwh * 1000
+        if bcfg.battery_capex_eur_per_kwh
+        else None
+    )
+    coverage = capital_coverage_grid(metrics, capex, bcfg.capital_charge)
+    if len(coverage):
+        coverage.to_csv(out / "capital_coverage.csv", index=False)
+    write_report(out, metrics, tcfg, bcfg, skipped, common, coverage)
 
     show = [
         "study",
@@ -476,6 +607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "total_pnl_eur",
         "pnl_ex_worst5_eur",
         "sharpe",
+        "sharpe_monthly",
         "sortino",
         "var_95_eur",
         "es_95_eur",
@@ -485,6 +617,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "profit_factor",
         "worst_day_eur",
         "annual_return_pct",
+        "eur_per_mw_year",
+        "capital_charge_coverage",
     ]
     with pd.option_context(
         "display.width", 250, "display.max_columns", 30, "display.max_rows", 200
@@ -493,6 +627,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if common is not None and len(common):
             print("\nSame-day comparison")
             print(common.round(4).to_string(index=False))
+        if len(coverage):
+            print("\nCapital-charge coverage")
+            print(coverage.round(3).to_string(index=False))
         if len(skipped):
             print("\nSkipped days")
             print(skipped.groupby(["study", "strategy", "reason"]).size().to_string())
