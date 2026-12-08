@@ -63,6 +63,10 @@ class ForecastInputs(_Strict):
     predictions: str
     models: list[str]
     primary: str
+    # 15-minute forecasts (powertrade-forecast-qh), used in the 15-minute study.
+    quarter_hour_predictions: str | None = None
+    quarter_hour_models: list[str] = []
+    quarter_hour_primary: str | None = None
 
 
 class StrategyAConfig(_Strict):
@@ -102,6 +106,24 @@ class TradingConfig(_Strict):
 def load_trading_config(path: str | Path | None = None) -> TradingConfig:
     with open(path or DEFAULT_TRADING_CONFIG, encoding="utf-8") as fh:
         return TradingConfig.model_validate(yaml.safe_load(fh))
+
+
+def quarter_hour_forecasts(tcfg: TradingConfig) -> dict[str, pd.Series]:
+    """15-minute model forecasts named ``qh_<model>``; empty if not configured or not run."""
+    f = tcfg.forecasts
+    if not f.quarter_hour_predictions:
+        return {}
+    path = resolve_path(f.quarter_hour_predictions)
+    if not path.exists():
+        logger.warning("15-minute forecasts not found at %s; run powertrade-forecast-qh", path)
+        return {}
+    preds = pd.read_parquet(path)
+    names = list(
+        dict.fromkeys(
+            [*([f.quarter_hour_primary] if f.quarter_hour_primary else []), *f.quarter_hour_models]
+        )
+    )
+    return {f"qh_{m}": preds[m].dropna() for m in names if m in preds}
 
 
 def _window(frame: pd.DataFrame | pd.Series, start: dt.date, end: dt.date, tz: str) -> Any:
@@ -298,12 +320,22 @@ def run_battery(
         naive = previous_day_forecast(
             _window(qh["price_da"], p.quarter_hour_start - dt.timedelta(days=1), qh_end, tz), tz
         )
-        for mode, fc_name, fc in [
+        runs_q: list[tuple[str, str, pd.Series | None]] = [
             (PF, "actual", None),
             ("forecast_daily", "naive_d1", naive),
             ("rolling_horizon", "naive_d1", naive),
             ("greedy", "naive_d1", naive),
-        ]:
+        ]
+        qh_fc = quarter_hour_forecasts(tcfg)
+        primary_q = f"qh_{tcfg.forecasts.quarter_hour_primary}"
+        for name, series in qh_fc.items():
+            modes = (
+                ("forecast_daily", "rolling_horizon", "greedy")
+                if name == primary_q
+                else ("forecast_daily",)
+            )
+            runs_q += [(mode, name, series) for mode in modes]
+        for mode, fc_name, fc in runs_q:
             res = run_dispatch(mode, actual_q, fc, params, days_q, tz)
             res.daily.to_csv(out / f"daily_quarterhour_{mode}_{fc_name}.csv")
             rows.append(_battery_summary("quarter_hour_mtu", fc_name, res))

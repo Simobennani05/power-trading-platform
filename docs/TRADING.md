@@ -92,8 +92,12 @@ checker (`optimization/checker.py`). It checks power ratings, simultaneous use,
 state-of-charge limits, the daily cycle cap and energy consistency. A violation
 stops the run.
 
-In the 15-minute regime there is no 15-minute price model yet. Forecast modes there use
-the previous day's price at the same local time, which is public at D-2 13:00.
+In the 15-minute regime the forecast modes run on two signals: the previous
+day's price at the same local time (public at D-2 13:00), and the 15-minute
+model of `powertrade-forecast-qh` (hourly level plus intra-hour shape, see
+[FORECASTING.md](FORECASTING.md#15-minute-forecast-day_ahead_qh)). The model's
+first forecasts are for November 2025, so October 2025 is skipped for it; the
+backtest report's same-day comparison puts all signals on the same days.
 
 ## Outputs
 

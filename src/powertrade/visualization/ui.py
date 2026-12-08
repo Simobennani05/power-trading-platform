@@ -13,7 +13,13 @@ import streamlit as st
 
 from powertrade.backtest.run import BacktestConfig, load_backtest_config
 from powertrade.config import PlatformConfig, load_config, resolve_path
-from powertrade.trading.experiment import TradingConfig, load_trading_config
+from powertrade.trading.experiment import (
+    TradingConfig,
+    load_trading_config,
+)
+from powertrade.trading.experiment import (
+    quarter_hour_forecasts as _qh_forecasts,
+)
 from powertrade.visualization import loaders, theme
 
 # Environment variables that point the dashboard at other configuration files
@@ -134,3 +140,9 @@ def trading_predictions() -> pd.DataFrame | None:
     """Hourly forecasts used by the trading study (path from the trading config)."""
     path = resolve_path(context().trading.forecasts.predictions)
     return pd.read_parquet(path) if path.exists() else None
+
+
+@st.cache_data(show_spinner=False)
+def quarter_hour_forecasts() -> dict[str, pd.Series]:
+    """15-minute model forecasts used by the trading study (``qh_<model>``)."""
+    return _qh_forecasts(context().trading)

@@ -153,6 +153,7 @@ def _live() -> None:
                 forecasts[m] = preds[m]
     else:
         forecasts["naive_d1"] = previous_day_forecast(actual, tz)
+        forecasts.update(ui.quarter_hour_forecasts())
     fc_days = set()
     for f in forecasts.values():
         fc_days |= set(_complete_days(f, tz, 60 if hourly else 15))

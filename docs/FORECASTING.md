@@ -104,6 +104,45 @@ metadata (skip with `--no-save-models`).
 The `Forecasting experiment` GitHub workflow downloads the data, runs the four
 tasks in parallel and prints a combined table. Its artifacts hold all outputs.
 
+## 15-minute forecast (`day_ahead_qh`)
+
+From 2025-10-01 the day-ahead auction clears 96 quarter-hour products a day.
+`powertrade-forecast-qh` (config `config/forecasting_qh.yaml`) forecasts them
+at D-1 12:00 as
+
+```
+forecast(q) = level(hour of q) + shape(q)
+```
+
+* **Level**: the hourly `day_ahead` model (XGBoost, the features above),
+  trained on the hourly history from 2019. After 2025-09-30 the hourly target
+  is the mean of the four quarter-hour prices, which is exactly what the level
+  stands for.
+* **Shape**: `dev_q = p_q − mean_hour(p)`, the quarter-hour's deviation from
+  its hourly mean, from LightGBM trained on the 15-minute regime only (before
+  2025-10-01 the 15-minute series repeats the hourly price and has no shape).
+  Features (`powertrade.features.quarter_hour`): calendar and quarter of the
+  hour; D-1, D-2 and D-7 deviation of the same quarter-hour; their D-1..D-7
+  mean; the D-1 hourly price level and ramp around the hour; the
+  quarter-hourly load forecast's deviation from its hourly mean and its ramp
+  over day D (published D-1 10:00); the D-2 residual-load deviation. The same
+  publication guard and corruption test as for the hourly tables apply.
+
+| Item | Setting |
+|---|---|
+| Level training | from 2019-01-01, expanding |
+| Shape training | from 2025-10-01, expanding, at least 21 days |
+| Refit | first day of every month, on targets published before its first origin |
+| Validation | 2025-11-01 to 2025-12-31 |
+| Test | 2026-01-01 to the last complete day |
+
+Models compared: `naive` (same quarter-hour on D-1), `seasonal_naive` (D-7),
+`level_flat`, `level_naive_shape` (level + D-1 deviation),
+`level_mean_shape` (level + D-1..D-7 mean deviation) and `level_ml_shape`
+(level + shape model, the primary model). `shape_metrics.csv` scores the shape
+alone. The trading study and the backtest use `level_ml_shape` (all battery
+modes) and `level_flat` (daily mode) for 15-minute products.
+
 ## Known limitations
 
 * The first week of 2019 is dropped: its lags reach back before the study window.
