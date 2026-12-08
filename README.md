@@ -272,6 +272,25 @@ not distinguishable from each other (p ≥ 0.14). With wind and solar
 forecasts that are only published after gate closure, XGBoost's MAE would
 fall to 14.10, which is about 25 % lower; this sensitivity run is not tradeable.
 
+### 15-minute forecast (test from 2026-01-01, 336 days, `day_ahead_qh`)
+
+| Model | MAE (EUR/MWh) | RMSE | rMAE vs seasonal naive |
+|---|---:|---:|---:|
+| Level + ML shape | 27.11 | 45.67 | 0.577 |
+| Level + 7-day mean shape | 27.18 | 45.72 | 0.579 |
+| Level + D-1 shape | 27.51 | 46.24 | 0.586 |
+| Flat hourly level | 28.28 | 46.92 | 0.602 |
+| Naive (same quarter-hour, D-1) | 35.66 | 59.82 | 0.759 |
+| Seasonal naive (D-7) | 46.98 | 73.21 | 1.000 |
+
+Most of the gain over the naive forecasts comes from the hourly level. The
+shape adds a further 1.2 EUR/MWh: on the shape alone the ML model's MAE is
+5.42 against 8.25 for a flat hour and 5.60 for the 7-day mean shape. Every
+model with the hourly level beats both naive forecasts, and every shape beats
+the flat level (Diebold-Mariano p < 0.001). The ML shape is not significantly better than the
+7-day mean shape (p = 0.07), and in validation (November and December 2025)
+the mean shape had the slightly lower MAE.
+
 ### Strategies and battery (backtest engine, simulated after costs)
 
 Hourly products, 2024-01-01 to 2025-09-30:
@@ -294,9 +313,20 @@ Hourly products, 2024-01-01 to 2025-09-30:
 |---|---:|---:|
 | B, ridge | 145,992 | 5 % |
 | B, seasonal mean | 138,633 | 4 % |
-| Battery, rolling horizon, previous-day price | 880,771 | 83 % |
-| Battery, daily, previous-day price | 831,842 | 78 % |
 | Battery, perfect foresight | 1,065,336 | — |
+
+Battery on the 15-minute auction, same 391 days from 2025-11-01 (the
+15-minute model starts with its validation period):
+
+| Battery mode and forecast | Total P&L (EUR) | Share of perfect foresight |
+|---|---:|---:|
+| Rolling horizon, 15-minute model | 884,333 | 91 % |
+| Daily, 15-minute model | 832,805 | 86 % |
+| Rolling horizon, previous-day price | 808,713 | 83 % |
+| Greedy, 15-minute model | 769,332 | 79 % |
+| Daily, flat hourly level | 765,150 | 79 % |
+| Daily, previous-day price | 761,632 | 78 % |
+| Perfect foresight | 970,660 | — |
 
 How to read these numbers:
 
@@ -305,6 +335,10 @@ How to read these numbers:
   before fixed operating costs, grid fees and taxes (perfect foresight 7.0 %).
   The battery's forecast modes ran on 631 of the 639 days (8 days had
   incomplete forecasts), so the shares slightly understate them.
+* **15-minute battery.** The 15-minute model adds about 7 percentage points of
+  the perfect-foresight value over the previous day's prices, about
+  EUR 71,000–76,000 on the same 391 days. The flat hourly level alone earns no
+  more than the previous-day price, so the gain comes from the intra-hour shape.
 * **Strategy A** shows very high Sharpe ratios because the daily price shape
   (cheap night and midday, dear evening) is predictable and the strategy is
   idealised: it assumes an asset that can shift any energy between any hours
@@ -371,7 +405,7 @@ dashboard page on synthetic outputs, on empty storage and on real outputs.
 * SMARD keeps the final vintage of each forecast; earlier vintages are not
   available.
 * The 15-minute model has a short history: its shape part is trained on
-  15-minute data from 2025-10-01 only.
+  15-minute data from 2025-10-01 only, and its test period is 336 days.
 * The battery trades the day-ahead auction only: no intraday re-trading,
   balancing or ancillary services, and no grid fees or taxes.
 * Results cover 21 months of hourly products and about 14 months of

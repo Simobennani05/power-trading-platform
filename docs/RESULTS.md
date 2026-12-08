@@ -7,6 +7,7 @@ data; nothing is typed in by hand. Re-run the workflows to reproduce them
 | Results | Workflow run | Commit |
 |---|---|---|
 | Forecasting | [Forecasting experiment, run 47922039406](https://github.com/Simobennani05/power-trading-platform/actions/runs/47922039406) (2026-12-07) | 7c5a785 |
+| 15-minute forecast, 15-minute battery runs, same-day comparison | [Trading and battery study, run 48010098999](https://github.com/Simobennani05/power-trading-platform/actions/runs/48010098999) (2026-12-08) | 681209f |
 | Fundamentals, strategies, battery, backtest | [Trading and battery study, run 47944700102](https://github.com/Simobennani05/power-trading-platform/actions/runs/47944700102) (2026-12-07, data up to 2026-12-06) | 8bc92de |
 
 Labels: rows named `perfect_foresight` use realised prices as the signal and
@@ -129,6 +130,107 @@ seasonal_naive        xgboost   9.8042   0.0000     639
        xgboost  random_forest  -1.4465   0.1485     639
        xgboost       lightgbm  -0.8164   0.4146     639
 ```
+
+## 15-minute forecast (`day_ahead_qh`, validation 2025-11 to 2025-12, test from 2026-01-01)
+
+Hourly level (XGBoost, trained on hourly data from 2019) plus intra-hour
+shape (LightGBM, trained on the 15-minute regime from 2025-10-01), refitted
+monthly. MAE, RMSE and bias in EUR/MWh.
+
+```
+    period             model       n    mae   rmse   bias  smape_pct  rmae_vs_seasonal_naive
+      test             naive 32230.0 35.662 59.817 -1.018     46.575                   0.759
+      test    seasonal_naive 32230.0 46.976 73.209 -4.852     54.914                   1.000
+      test        level_flat 32230.0 28.283 46.919  2.986     36.798                   0.602
+      test level_naive_shape 32230.0 27.511 46.239  2.986     36.274                   0.586
+      test  level_mean_shape 32230.0 27.180 45.715  2.986     35.966                   0.579
+      test    level_ml_shape 32230.0 27.113 45.667  3.017     35.926                   0.577
+validation             naive  5856.0 24.301 38.541  0.097     26.443                   0.792
+validation    seasonal_naive  5856.0 30.673 47.496 -3.567     35.626                   1.000
+validation        level_flat  5856.0 18.653 29.451  1.066     19.683                   0.608
+validation level_naive_shape  5856.0 18.390 29.374  1.066     19.298                   0.600
+validation  level_mean_shape  5856.0 18.162 28.897  1.066     19.201                   0.592
+validation    level_ml_shape  5856.0 18.219 28.842  1.221     19.176                   0.594
+```
+
+### Intra-hour shape only (EUR/MWh)
+
+```
+    period   shape   mae   rmse
+      test    zero 8.249 14.742
+      test   naive 6.601 12.408
+      test mean_7d 5.595 10.284
+      test      ml 5.418 10.152
+validation    zero 5.599  9.501
+validation   naive 5.409  9.259
+validation mean_7d 4.560  7.613
+validation      ml 4.663  7.480
+```
+
+### Diebold-Mariano tests, `day_ahead_qh`, test period
+
+Negative statistic: `model_1` has the lower daily absolute error.
+
+```
+          model_1           model_2  dm_stat  p_value  n_days
+   level_ml_shape             naive  -6.9570   0.0000     336
+   level_ml_shape    seasonal_naive  -7.1448   0.0000     336
+   level_ml_shape        level_flat -11.3738   0.0000     336
+   level_ml_shape level_naive_shape  -7.5701   0.0000     336
+   level_ml_shape  level_mean_shape  -1.8124   0.0708     336
+ level_mean_shape        level_flat -10.8169   0.0000     336
+level_naive_shape        level_flat  -8.5016   0.0000     336
+```
+
+### Battery on 15-minute forecasts (standalone study)
+
+```
+           study              mode          forecast  days  days_skipped  total_pnl_eur  mean_daily_pnl_eur  cycles_per_day  end_energy_mwh
+quarter_hour_mtu perfect_foresight            actual   432             0    1072820.467            2483.381           1.659          10.000
+quarter_hour_mtu    forecast_daily          naive_d1   430             2     833933.250            1939.380           1.658          10.000
+quarter_hour_mtu   rolling_horizon          naive_d1   430             2     883100.636            2053.722           1.618           1.000
+quarter_hour_mtu            greedy          naive_d1   430             2     740544.196            1722.196           0.750           1.000
+quarter_hour_mtu    forecast_daily qh_level_ml_shape   392            40     837161.730            2135.617           1.689          10.000
+quarter_hour_mtu   rolling_horizon qh_level_ml_shape   392            40     888064.225            2265.470           1.634           1.000
+quarter_hour_mtu            greedy qh_level_ml_shape   392            40     771183.105            1967.304           0.812           1.000
+quarter_hour_mtu    forecast_daily     qh_level_flat   392            40     767361.902            1957.556           1.409          10.000
+```
+
+The 15-minute model's forecasts start on 2025-11-01, so its rows cover fewer
+days. Compare them on the same days below.
+
+### Same-day comparison (backtest engine)
+
+Each family is compared only on the days on which all of its strategies
+traded.
+
+```
+       study  family                               strategy  common_days  first_day  total_pnl_eur  share_of_perfect_foresight
+quarter_hour battery          BESS_perfect_foresight_actual          391 2025-11-01    970660.0142                      1.0000
+quarter_hour battery BESS_rolling_horizon_qh_level_ml_shape          391 2025-11-01    884332.8417                      0.9111
+quarter_hour battery  BESS_forecast_daily_qh_level_ml_shape          391 2025-11-01    832804.9597                      0.8580
+quarter_hour battery          BESS_rolling_horizon_naive_d1          391 2025-11-01    808712.9945                      0.8332
+quarter_hour battery          BESS_greedy_qh_level_ml_shape          391 2025-11-01    769332.4320                      0.7926
+quarter_hour battery      BESS_forecast_daily_qh_level_flat          391 2025-11-01    765150.4693                      0.7883
+quarter_hour battery           BESS_forecast_daily_naive_d1          391 2025-11-01    761631.8319                      0.7847
+quarter_hour battery                   BESS_greedy_naive_d1          391 2025-11-01    695599.5141                      0.7166
+       main battery           BESS_rolling_horizon_xgboost          631 2024-01-01   1176280.7461                      0.9700
+       main battery            BESS_forecast_daily_xgboost          631 2024-01-01   1099689.6332                      0.9069
+       main battery            BESS_forecast_daily_expert_arx          631 2024-01-01   1079865.3300                      0.8905
+       main       A                              A_xgboost          639 2024-01-01   2283088.5000                      0.9164
+       main       A                           A_expert_arx          639 2024-01-01   2248171.8000                      0.9024
+```
+
+Rows copied from the log, sorted by family; the full table is in
+`reports/backtest/common_days.csv`. Risk metrics for the 15-minute model's
+battery runs (backtest engine, 391 days):
+
+| strategy | total_pnl_eur | sharpe | var_95_eur | es_95_eur | max_drawdown_eur | worst_day_eur | annual_return_pct |
+|---|---|---|---|---|---|---|---|
+| BESS_forecast_daily_qh_level_ml_shape | 832,804.96 | 23.84 | -159.75 | -54.66 | 105.16 | -105.16 | 7.77 |
+| BESS_rolling_horizon_qh_level_ml_shape | 884,332.84 | 23.53 | 20.01 | 321.90 | 1,911.90 | -1,911.90 | 8.26 |
+| BESS_greedy_qh_level_ml_shape | 769,332.43 | 21.52 | 27.69 | 641.01 | 1,798.63 | -1,798.63 | 7.18 |
+| BESS_forecast_daily_qh_level_flat | 765,150.47 | 24.01 | -168.45 | -50.70 | 217.86 | -217.86 | 7.14 |
 
 ## Market fundamentals (actual)
 
