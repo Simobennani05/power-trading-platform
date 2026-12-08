@@ -13,6 +13,9 @@ on:
       - "src/powertrade/backtest/**"
       - "src/powertrade/risk/**"
       - "src/powertrade/visualization/**"
+      - "src/powertrade/features/quarter_hour.py"
+      - "src/powertrade/forecasting/quarter_hour.py"
+      - "config/forecasting_qh.yaml"
       - "app/**"
       - "config/trading.yaml"
       - "config/backtest.yaml"
@@ -76,6 +79,9 @@ jobs:
         run: |
           python -m powertrade.forecasting.experiment --tasks day_ahead \
             --models naive seasonal_naive expert_arx xgboost --no-save-models
+      # Hourly level + intra-hour shape for the 15-minute products (from 2025-10-01).
+      - name: 15-minute day-ahead forecasts (walk-forward)
+        run: python -m powertrade.forecasting.quarter_hour
       - name: Trading and battery study
         run: python -m powertrade.trading.experiment
       - name: Backtest engine and risk report
@@ -95,5 +101,6 @@ jobs:
             reports/trading/
             reports/backtest/
             reports/forecasting/day_ahead/metrics.csv
+            reports/forecasting/day_ahead_qh/
             reports/data_quality/
           retention-days: 30

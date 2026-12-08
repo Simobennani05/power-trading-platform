@@ -50,6 +50,7 @@ cp .env.example .env        # then fill in NTP_CLIENT_ID and NTP_CLIENT_SECRET
 
 powertrade-data --start 2018-12-01                         # 1. download, clean, validate
 powertrade-forecast --tasks day_ahead                      # 2. walk-forward forecasts
+powertrade-forecast-qh                                     #    15-minute forecasts
 powertrade-trading                                         # 3. strategies and battery
 powertrade-backtest                                        # 4. backtest and risk report
 streamlit run app/dashboard.py                             # 5. dashboard
@@ -64,6 +65,7 @@ git-ignored `.env` file.
 |---|---|
 | `powertrade-data` | `data/processed/market_{hour,quarterhour}.parquet`, `reports/data_quality/` |
 | `powertrade-forecast` | `reports/forecasting/<task>/` (predictions, metrics, Diebold-Mariano tests, feature importance, `run.json`) |
+| `powertrade-forecast-qh` | `reports/forecasting/day_ahead_qh/` (15-minute forecasts, same files plus `shape_metrics.csv`) |
 | `powertrade-trading` | `reports/trading/` (fundamentals, Strategy A, Strategy B, battery) |
 | `powertrade-backtest` | `reports/backtest/` (daily P&L, risk metrics, `report.md`) |
 
@@ -146,6 +148,24 @@ Metrics: MAE, RMSE, bias, sMAPE, MAPE (on |price| ≥ 10), directional accuracy,
 MAE relative to seasonal naive (rMAE), and Diebold-Mariano tests on daily
 absolute errors. Details: [docs/FORECASTING.md](docs/FORECASTING.md).
 
+### 15-minute products
+
+From 2025-10-01 the auction clears 96 quarter-hours a day, and only about 14
+months of 15-minute prices exist. The 15-minute forecast is therefore split:
+
+* **hourly level**: the mean of the four quarter-hours, forecast by the hourly
+  XGBoost model trained on the full hourly history (after 2025-09-30 the
+  hourly value is the mean of the four quarter-hour prices);
+* **intra-hour shape**: each quarter-hour's deviation from its hourly mean,
+  forecast by LightGBM trained on the 15-minute regime only, from D-1, D-2
+  and D-7 deviations, the D-1 hourly price ramp, the quarter-hourly load
+  forecast and the D-2 residual-load shape.
+
+Both are refitted monthly. Validation is November and December 2025, test
+from 2026-01-01. Benchmarks: the same quarter-hour on D-1 and D-7, the flat
+hourly level, and the level plus the D-1 or 7-day-mean shape. Details:
+[docs/FORECASTING.md](docs/FORECASTING.md#15-minute-forecast-day_ahead_qh).
+
 ## Trading strategies
 
 All decisions at D-1 12:00, settled at realised prices, after costs:
@@ -209,9 +229,9 @@ window. Solved with PuLP and HiGHS.
 
 An independent checker re-simulates every committed schedule (power limits,
 simultaneous use, state of charge, cycle cap, energy balance) before
-settlement; a violation stops the run. In the 15-minute regime there is no
-15-minute price model yet, so forecast modes use the previous day's price at
-the same time.
+settlement; a violation stops the run. In the 15-minute regime the forecast
+modes run on the 15-minute model (below) and, for comparison, on the previous
+day's price at the same time.
 
 ## Backtest and risk
 
@@ -350,8 +370,8 @@ dashboard page on synthetic outputs, on empty storage and on real outputs.
   order is sure to fill. It is available here from 2023-01-01.
 * SMARD keeps the final vintage of each forecast; earlier vintages are not
   available.
-* The 15-minute regime has no dedicated price model yet; it uses the
-  previous-day price as the forecast.
+* The 15-minute model has a short history: its shape part is trained on
+  15-minute data from 2025-10-01 only.
 * The battery trades the day-ahead auction only: no intraday re-trading,
   balancing or ancillary services, and no grid fees or taxes.
 * Results cover 21 months of hourly products and about 14 months of

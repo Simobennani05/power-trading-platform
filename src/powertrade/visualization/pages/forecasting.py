@@ -10,7 +10,9 @@ import streamlit as st
 from powertrade.visualization import charts, loaders, ui
 
 TASK_NOTES = {
-    "day_ahead": "Tradeable: the only task whose forecasts feed the strategies.",
+    "day_ahead": "Tradeable: drives Strategy A and the battery for hourly products.",
+    "day_ahead_qh": "Tradeable: drives the battery for 15-minute products (from 2025-10-01). "
+    "Forecast = hourly level + intra-hour shape.",
 }
 
 
@@ -26,8 +28,9 @@ def render() -> None:
     ctx = ui.context()
     ui.header(
         "Forecasting and model monitoring",
-        "Out-of-sample accuracy of the price models: walk-forward with monthly refits, "
-        "validation 2023, test from 2024-01-01 to 2025-09-30.",
+        "Out-of-sample accuracy of the price models: walk-forward with monthly refits. "
+        "Hourly tasks: validation 2023, test 2024-01-01 to 2025-09-30. 15-minute task "
+        "(`day_ahead_qh`): validation November and December 2025, test from 2026-01-01.",
         ("actual", "forecast"),
     )
     tasks = loaders.forecast_tasks(ctx.paths)
@@ -121,6 +124,16 @@ def render() -> None:
         )
         with st.expander("p-values"):
             ui.table(dm.pivot(index="model_1", columns="model_2", values="p_value").round(4))
+
+    shape = ui.forecast_file(task, "shape_metrics.csv")
+    if shape is not None and not shape.empty:
+        st.subheader("Intra-hour shape alone")
+        ui.table(shape.pivot(index="shape", columns="period", values="mae").round(3))
+        st.caption(
+            "MAE (EUR/MWh) of each quarter-hour's deviation from its hourly mean. "
+            "zero: flat hour; naive: D-1 deviation; mean_7d: mean D-1..D-7 "
+            "deviation; ml: the shape model."
+        )
 
     imp = ui.forecast_file(task, "feature_importance.csv")
     if imp is not None and not imp.empty:

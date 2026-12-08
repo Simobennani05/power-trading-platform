@@ -14,7 +14,7 @@ import pytest
 
 from powertrade.backtest.engine import run_backtest
 from powertrade.backtest.market import MarketData
-from powertrade.backtest.run import build_market
+from powertrade.backtest.run import build_market, common_day_comparison
 from powertrade.backtest.strategies import BatteryDispatch, DoNothing, ShapeTrade, SpreadTrade
 from powertrade.config import PlatformConfig
 from powertrade.data.availability import day_ahead_decision_time
@@ -168,3 +168,20 @@ def test_missing_realised_prices_skip_the_day(data) -> None:  # type: ignore[no-
     res = run_backtest(BatteryDispatch("b", "forecast_daily", BAT, "fc:xgboost"), market, days)
     assert list(res.skipped) == [gap_day]
     assert len(res.daily) == 2
+
+
+def test_common_day_comparison_uses_shared_days_only() -> None:
+    days = pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-03"])
+    rows = [
+        ("pf", "perfect_foresight", [10.0, 10.0, 10.0]),
+        ("model", "tradeable", [np.nan, 5.0, 6.0]),  # starts a day later
+        ("naive", "tradeable", [4.0, 4.0, 4.0]),
+    ]
+    frames = [
+        pd.DataFrame({"day": days, "pnl_eur": v, "strategy": s, "label": lab}) for s, lab, v in rows
+    ]
+    daily = pd.concat(frames).dropna().assign(study="quarter_hour", family="battery")
+    out = common_day_comparison(daily).set_index("strategy")
+    assert (out["common_days"] == 2).all()
+    assert out.loc["naive", "total_pnl_eur"] == 8.0
+    assert out.loc["model", "share_of_perfect_foresight"] == 11.0 / 20.0

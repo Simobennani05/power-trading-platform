@@ -30,10 +30,15 @@ from powertrade.backtest.market import MarketData
 from powertrade.backtest.strategies import BatteryDispatch, DoNothing, ShapeTrade, SpreadTrade
 from powertrade.config import PlatformConfig, load_config, resolve_path
 from powertrade.config.loader import PROJECT_ROOT
+from powertrade.data.availability import day_ahead_decision_time
 from powertrade.data.data_loader import load_market_data
 from powertrade.optimization.battery import BatteryParams
 from powertrade.risk.metrics import by_period, exposure_profile, risk_metrics
-from powertrade.trading.experiment import TradingConfig, load_trading_config
+from powertrade.trading.experiment import (
+    TradingConfig,
+    load_trading_config,
+    quarter_hour_forecasts,
+)
 from powertrade.trading.strategy_a import ShapeTradeParams, day_list
 from powertrade.trading.strategy_b import SpreadTradeParams
 
@@ -78,7 +83,11 @@ class Job:
 
 
 def build_market(
-    cfg: PlatformConfig, hourly: pd.DataFrame, qh: pd.DataFrame, preds: pd.DataFrame
+    cfg: PlatformConfig,
+    hourly: pd.DataFrame,
+    qh: pd.DataFrame,
+    preds: pd.DataFrame,
+    qh_forecasts: dict[str, pd.Series] | None = None,
 ) -> MarketData:
     """All series with their publication instants."""
     market = MarketData(tz=cfg.market.timezone)
@@ -96,6 +105,11 @@ def build_market(
             continue
         ok = preds[col].notna().to_numpy()
         market.add(f"fc:{col}", preds[col][ok], origin[ok])
+    # 15-minute model forecasts: public at gate closure of the day before delivery.
+    for name, series in (qh_forecasts or {}).items():
+        days = pd.DatetimeIndex(series.index).tz_convert(cfg.market.timezone).date
+        origins = pd.DatetimeIndex([day_ahead_decision_time(d, cfg.market.timezone) for d in days])
+        market.add(f"fc:{name}", series, origins)
     return market
 
 
@@ -112,6 +126,7 @@ def build_jobs(
     bcfg: BacktestConfig,
     qh: pd.DataFrame,
     models: list[str],
+    qh_models: list[str] | None = None,
 ) -> list[Job]:
     tz = cfg.market.timezone
     p = bcfg.periods
@@ -173,9 +188,22 @@ def build_jobs(
                 capex,
             )
         )
-    for mode in ("perfect_foresight", "forecast_daily", "rolling_horizon", "greedy"):
-        signal = "price_da_q" if mode == "perfect_foresight" else "naive_d1"
-        label = "actual" if mode == "perfect_foresight" else "naive_d1"
+    battery_qh = [
+        ("perfect_foresight", "price_da_q", "actual"),
+        ("forecast_daily", "naive_d1", "naive_d1"),
+        ("rolling_horizon", "naive_d1", "naive_d1"),
+        ("greedy", "naive_d1", "naive_d1"),
+    ]
+    qh_models = qh_models or []
+    qh_primary = f"qh_{tcfg.forecasts.quarter_hour_primary}"
+    for name in qh_models:
+        modes = (
+            ("forecast_daily", "rolling_horizon", "greedy")
+            if name == qh_primary
+            else ("forecast_daily",)
+        )
+        battery_qh += [(mode, f"fc:{name}", name) for mode in modes]
+    for mode, signal, label in battery_qh:
         battery = BatteryDispatch(f"BESS_{mode}_{label}", mode, bat, signal, "price_da_q", 15)
         jobs.append(Job(battery, "quarter_hour", qh_days, "battery", capex))
     return jobs
@@ -195,12 +223,47 @@ def markdown_table(frame: pd.DataFrame) -> str:
     return "\n".join([header, sep, *rows])
 
 
+def common_day_comparison(daily: pd.DataFrame) -> pd.DataFrame:
+    """Total P&L of each strategy on the days every strategy of its family traded.
+
+    Strategies of one family can skip different days (for example a forecast
+    that starts later); comparing totals over different days would mislead.
+    ``share_of_perfect_foresight`` divides by the family's perfect-foresight
+    total on the same days.
+    """
+    rows = []
+    for (study, family), part in daily.groupby(["study", "family"]):
+        pnl = part.pivot_table(index="day", columns="strategy", values="pnl_eur")
+        if pnl.shape[1] < 2:
+            continue
+        common = pnl.dropna()
+        pf = [s for s in part.loc[part["label"] == "perfect_foresight", "strategy"].unique()]
+        pf_total = float(common[pf[0]].sum()) if pf else float("nan")
+        for strategy in pnl.columns:
+            total = float(common[strategy].sum())
+            rows.append(
+                {
+                    "study": study,
+                    "family": family,
+                    "strategy": strategy,
+                    "common_days": len(common),
+                    "first_day": common.index.min().date() if len(common) else None,
+                    "total_pnl_eur": total,
+                    "share_of_perfect_foresight": total / pf_total
+                    if pf_total > 0
+                    else float("nan"),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def write_report(
     out: Path,
     metrics: pd.DataFrame,
     tcfg: TradingConfig,
     bcfg: BacktestConfig,
     skipped: pd.DataFrame,
+    common: pd.DataFrame | None = None,
 ) -> None:
     cols = [
         "study",
@@ -249,6 +312,13 @@ def write_report(
         "",
         markdown_table(table),
         "",
+        "## Same-day comparison",
+        "",
+        "Totals over the days on which every strategy of a family traded, so that "
+        "strategies with different skipped days compare on equal terms.",
+        "",
+        markdown_table(common.round(4)) if common is not None and len(common) else "None.",
+        "",
         "## Skipped days",
         "",
         (
@@ -283,8 +353,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     qh = load_market_data(cfg, "quarterhour", with_regime=False)
     preds = pd.read_parquet(resolve_path(tcfg.forecasts.predictions))
     models = [m for m in tcfg.forecasts.models if m in preds]
-    market = build_market(cfg, hourly, qh, preds)
-    jobs = build_jobs(cfg, tcfg, bcfg, qh, models)
+    qh_forecasts = quarter_hour_forecasts(tcfg)
+    market = build_market(cfg, hourly, qh, preds, qh_forecasts)
+    jobs = build_jobs(cfg, tcfg, bcfg, qh, models, list(qh_forecasts))
     if args.only:
         jobs = [j for j in jobs if j.family in args.only]
 
@@ -330,15 +401,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     skipped.to_csv(out / "skipped_days.csv", index=False)
     if year_frames:
         pd.concat(year_frames).to_csv(out / "metrics_by_year.csv", index=False)
+    common = None
     if daily_frames:
         daily = pd.concat(daily_frames, ignore_index=True)
         daily["day"] = pd.to_datetime(daily["day"])
         daily.to_parquet(out / "daily_pnl.parquet", index=False)
+        common = common_day_comparison(daily)
+        common.to_csv(out / "common_days.csv", index=False)
     if exposure_frames:
         pd.concat(exposure_frames).to_csv(out / "exposure_profile.csv", index=False)
     if worst:
         pd.concat(worst).to_csv(out / "worst_days.csv", index=False)
-    write_report(out, metrics, tcfg, bcfg, skipped)
+    write_report(out, metrics, tcfg, bcfg, skipped, common)
 
     show = [
         "study",
@@ -360,6 +434,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "display.width", 250, "display.max_columns", 30, "display.max_rows", 200
     ):
         print(metrics[[c for c in show if c in metrics]].round(2).to_string(index=False))
+        if common is not None and len(common):
+            print("\nSame-day comparison")
+            print(common.round(4).to_string(index=False))
         if len(skipped):
             print("\nSkipped days")
             print(skipped.groupby(["study", "strategy", "reason"]).size().to_string())

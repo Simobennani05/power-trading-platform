@@ -15,6 +15,11 @@ forecasts:
   predictions: reports/forecasting/day_ahead/predictions.parquet
   models: [xgboost, expert_arx, seasonal_naive]
   primary: xgboost                # drives the battery's forecast-based modes
+  # 15-minute products (from 2025-10-01): powertrade-forecast-qh output.
+  # The primary model drives all forecast modes; the others run forecast_daily.
+  quarter_hour_predictions: reports/forecasting/day_ahead_qh/predictions.parquet
+  quarter_hour_models: [level_flat]
+  quarter_hour_primary: level_ml_shape
 
 costs:
   # Assumed all-in exchange and clearing fee per MWh and leg (placeholder;

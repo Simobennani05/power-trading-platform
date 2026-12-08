@@ -26,8 +26,8 @@ The one exception is the **Re-optimise one day** tab of the battery page. For a
 chosen delivery day and battery parameters it solves the same mixed-integer
 programme as the back-test (PuLP with HiGHS): once on the realised prices
 (perfect foresight) and once on each forecast that exists for that day (the
-day-ahead model forecasts before 2025-10-01, the previous-day price for
-15-minute products after). Every schedule passes the independent checker and
+day-ahead model forecasts before 2025-10-01; for 15-minute products after,
+the previous-day price and the 15-minute model). Every schedule passes the independent checker and
 is settled at the realised prices. A forecast schedule can never earn more
 than the perfect-foresight one on the same day; the tests check this.
 

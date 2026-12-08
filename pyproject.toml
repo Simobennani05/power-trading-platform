@@ -42,6 +42,7 @@ dev = [
 [project.scripts]
 powertrade-data = "powertrade.data.pipeline:main"
 powertrade-forecast = "powertrade.forecasting.experiment:main"
+powertrade-forecast-qh = "powertrade.forecasting.quarter_hour:main"
 powertrade-trading = "powertrade.trading.experiment:main"
 powertrade-backtest = "powertrade.backtest.run:main"
 
