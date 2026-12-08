@@ -4,8 +4,8 @@ A research platform for the German (DE-LU) electricity market: market-data
 engineering, price forecasting, trading strategies, battery (BESS) dispatch
 optimisation, backtesting and risk analytics, with a Streamlit dashboard.
 
-> **Status: under construction.** Phases 2 to 5 (data, forecasting, trading and
-> battery dispatch, backtest engine and risk) are in place.
+> **Status: under construction.** Phases 2 to 6 (data, forecasting, trading and
+> battery dispatch, backtest engine and risk, dashboard) are in place.
 > The full README with methodology and results arrives in the final phase.
 
 ## Quick start (data pipeline)
@@ -66,6 +66,18 @@ One day-by-day engine for every strategy, with a point-in-time data view
 that only serves values published before gate closure, plus VaR, Expected
 Shortfall, drawdown, Sharpe, Sortino and exposure. See
 [docs/BACKTEST.md](docs/BACKTEST.md).
+
+## Dashboard
+
+```bash
+streamlit run app/dashboard.py
+```
+
+Six pages: market overview, forecasting and model monitoring, trading
+strategies, battery dispatch (with live re-optimisation of one chosen day),
+back-test and risk, data quality and methodology. The dashboard reads the
+saved outputs of the commands above and says which command to run when an
+output is missing. See [docs/DASHBOARD.md](docs/DASHBOARD.md).
 
 ## Tests
 

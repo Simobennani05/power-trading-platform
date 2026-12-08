@@ -24,6 +24,8 @@ dependencies = [
     "joblib>=1.3",
     "pulp>=4.3",
     "highspy>=1.7",
+    "streamlit>=1.50",
+    "plotly>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -78,7 +80,10 @@ packages = ["powertrade"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["holidays.*", "pyarrow.*", "sklearn.*", "lightgbm.*", "xgboost.*", "joblib.*", "scipy.*"]
+module = [
+    "holidays.*", "pyarrow.*", "sklearn.*", "lightgbm.*", "xgboost.*", "joblib.*", "scipy.*",
+    "plotly.*",
+]
 ignore_missing_imports = true
 
 # PuLP's bundled annotations are incomplete; treat it as untyped.
