@@ -78,7 +78,11 @@ All metrics are computed on daily P&L in EUR.
 
 * **Sharpe and Sortino:** mean / std (downside deviation for Sortino) of daily
   P&L × √365. They are NaN when the denominator is zero (for example, no losing
-  days for Sortino).
+  days for Sortino). Daily P&L of a battery or a shape trade is seasonal and
+  autocorrelated, so the √365 scaling overstates these ratios. Treat them as a
+  description of how smooth the P&L was, not as a risk-adjusted return.
+* **Monthly Sharpe:** calendar-month P&L totals, mean / std × √12; NaN below 12
+  months.
 * **VaR and Expected Shortfall:** historical, 95 % and 99 %, as positive
   losses. A negative VaR means that even the 5 % worst days made money.
 * **Maximum drawdown:** in EUR, counted from zero.
@@ -92,12 +96,31 @@ All metrics are computed on daily P&L in EUR.
   Fraunhofer ISE, *Levelized Cost of Electricity – Renewable Energy
   Technologies* (2024), Table 1. The study's figure is for batteries in utility
   PV plants, so it is an assumption, not a quote for a stand-alone system.
+* **EUR per MW and year:** battery only, annualised P&L / power rating. The
+  usual unit for comparing storage revenues.
+* **Capital-charge coverage:** battery only, annualised P&L / (capex × annuity
+  factor). The annuity factor r / (1 − (1 + r)^−n) is set in
+  `config/backtest.yaml` (default 7 % WACC over 15 years, about 11 % of capex a
+  year); the report repeats it for 5/7/9 % WACC × 10/15/20 years. The P&L is
+  before fixed operating costs, grid fees, taxes and balancing, so the share is
+  an upper bound on what trading pays back. Below 1 the asset does not earn its
+  cost of capital from day-ahead arbitrage alone.
+
+## Cost sensitivity
+
+Runs labelled `cost_sensitivity` repeat a base run with one cost changed
+(`sensitivity` in `config/backtest.yaml`): the daily XGBoost battery with
+higher degradation cost (family `battery_cost`) and a higher per-leg trading
+cost, and the ridge Strategy B with higher slippage on the intraday leg
+(family `B_cost`). The battery pays the same per-leg day-ahead cost as the
+strategies (exchange fee plus bid-ask haircut) on every MWh charged and
+discharged, in the MILP objective and in settlement.
 
 ## Outputs
 
 `python -m powertrade.backtest.run` writes `reports/backtest/`:
 `daily_pnl.parquet`, `metrics.csv`, `metrics_by_year.csv`, `worst_days.csv`,
-`exposure_profile.csv`, `skipped_days.csv` and `report.md`. The
+`exposure_profile.csv`, `skipped_days.csv`, `capital_coverage.csv` and `report.md`. The
 `Trading and battery study` workflow runs it on real data and prints the report.
 
 ## Limitations

@@ -14,14 +14,22 @@ import pytest
 
 from powertrade.backtest.engine import run_backtest
 from powertrade.backtest.market import MarketData
-from powertrade.backtest.run import build_market, common_day_comparison
+from powertrade.backtest.run import (
+    BacktestConfig,
+    CapitalChargeConfig,
+    build_jobs,
+    build_market,
+    capital_coverage_grid,
+    common_day_comparison,
+)
 from powertrade.backtest.strategies import BatteryDispatch, DoNothing, ShapeTrade, SpreadTrade
-from powertrade.config import PlatformConfig
+from powertrade.config import PlatformConfig, load_config
 from powertrade.data.availability import day_ahead_decision_time
 from powertrade.optimization.battery import BatteryParams
 from powertrade.optimization.dispatch import run_dispatch
 from powertrade.trading import strategy_a
 from powertrade.trading.costs import CostModel
+from powertrade.trading.experiment import load_trading_config
 from powertrade.trading.strategy_a import ShapeTradeParams
 from powertrade.trading.strategy_b import SpreadTradeParams
 
@@ -231,3 +239,58 @@ def test_spread_sensitivity_drops_flagged_quarter_hours(data) -> None:  # type: 
     c = run_backtest(clean, market, [day]).daily
     assert c["volume_mwh"].iloc[0] == r["volume_mwh"].iloc[0] - 4 * 2.5
     assert abs(c["pnl_eur"].iloc[0] - r["pnl_eur"].iloc[0]) > 1000
+
+
+def test_cost_sensitivity_jobs_and_asset_measures() -> None:
+    _, qh, _ = synthetic_frames()
+    tcfg = load_trading_config()
+    bcfg = BacktestConfig.model_validate(
+        {
+            "periods": {
+                "main_start": "2025-06-01",
+                "main_end": "2025-06-10",
+                "quarter_hour_start": "2025-10-01",
+            },
+            "battery_capex_eur_per_kwh": 500.0,
+            "capital_charge": {"wacc": 0.07, "lifetime_years": 15},
+            "sensitivity": {
+                "battery_degradation_eur_per_mwh": [10.0],
+                "battery_cost_per_leg_eur_mwh": [1.0],
+                "strategy_b_slippage_eur_mwh": [3.0],
+            },
+        }
+    )
+    jobs = build_jobs(load_config(), tcfg, bcfg, qh, ["xgboost"])
+    cost = [j for j in jobs if j.label == "cost_sensitivity"]
+    assert {j.family for j in cost} == {"battery_cost", "B_cost"}
+    battery_cost = {j.strategy.name: j.strategy for j in cost if j.family == "battery_cost"}
+    deg = battery_cost["BESS_forecast_daily_xgboost_degradation_10"]
+    assert deg.params.degradation_eur_per_mwh == 10.0  # type: ignore[attr-defined]
+    fee = battery_cost["BESS_forecast_daily_xgboost_cost_per_leg_1"]
+    assert fee.params.trading_fee_eur_per_mwh == 1.0  # type: ignore[attr-defined]
+    b_slip = [j for j in cost if j.family == "B_cost"]
+    assert all(j.strategy.costs.slippage_eur_mwh == 3.0 for j in b_slip)  # type: ignore[attr-defined]
+    # Every battery run pays the strategies' day-ahead cost and carries the asset measures.
+    for job in jobs:
+        if job.family == "battery":
+            assert job.strategy.params.trading_fee_eur_per_mwh == tcfg.costs.per_leg  # type: ignore[attr-defined]
+            assert job.capacity_mw == tcfg.battery.power_mw
+            capex = 500.0 * tcfg.battery.energy_mwh * 1000
+            assert job.annual_capital_charge_eur == pytest.approx(capex * 0.07 / (1 - 1.07**-15))
+
+
+def test_capital_coverage_grid() -> None:
+    metrics = pd.DataFrame(
+        {
+            "study": ["main", "main", "main"],
+            "family": ["battery", "battery", "A"],
+            "strategy": ["BESS_pf", "BESS_x", "A_x"],
+            "label": ["perfect_foresight", "tradeable", "tradeable"],
+            "annualised_pnl_eur": [2e6, 1e6, 5e5],
+        }
+    )
+    cc = CapitalChargeConfig(wacc_grid=[0.0], lifetime_grid=[10.0])
+    grid = capital_coverage_grid(metrics, 1e7, cc)
+    assert list(grid["strategy"]) == ["BESS_x"]
+    assert grid.loc[0, "0% / 10y"] == pytest.approx(1.0)
+    assert capital_coverage_grid(metrics, None, cc).empty

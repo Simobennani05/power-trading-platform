@@ -108,6 +108,11 @@ class TradingConfig(_Strict):
     battery: BatteryConfig
 
 
+def battery_params(tcfg: TradingConfig) -> BatteryParams:
+    """Battery parameters, paying the same per-leg day-ahead cost as the strategies."""
+    return BatteryParams(**tcfg.battery.model_dump(), trading_fee_eur_per_mwh=tcfg.costs.per_leg)
+
+
 def load_trading_config(path: str | Path | None = None) -> TradingConfig:
     with open(path or DEFAULT_TRADING_CONFIG, encoding="utf-8") as fh:
         return TradingConfig.model_validate(yaml.safe_load(fh))
@@ -303,7 +308,7 @@ def run_battery(
     out: Path,
 ) -> pd.DataFrame:
     out.mkdir(parents=True, exist_ok=True)
-    params = BatteryParams(**tcfg.battery.model_dump())
+    params = battery_params(tcfg)
     p = tcfg.periods
     rows = []
 

@@ -326,7 +326,7 @@ class BatteryDispatch(Strategy):
         return Settlement(
             outcome["pnl_eur"],
             volume,
-            outcome["degradation_eur"],
+            outcome["degradation_eur"] + outcome["fees_eur"],
             -net,  # exposure as a purchase position: + = buying (charging)
             {"cycles": outcome["cycles"], "energy_end_mwh": end_energy},
         )

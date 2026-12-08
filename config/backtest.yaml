@@ -18,5 +18,22 @@ periods:
 # alongside utility PV, not a quote for this system.
 battery_capex_eur_per_kwh: 500.0
 
+# Yearly capital cost of that capex: capex x annuity factor (assumptions).
+# 7 % WACC over 15 years recovers about 11 % of capex a year. The grid repeats
+# the coverage for every WACC x lifetime pair.
+capital_charge:
+  wacc: 0.07
+  lifetime_years: 15
+  wacc_grid: [0.05, 0.07, 0.09]
+  lifetime_grid: [10, 15, 20]
+
+# Cost assumptions re-run around the base case in config/trading.yaml
+# (label cost_sensitivity). Battery: primary forecast, daily dispatch, hourly
+# study. Strategy B: ridge model, both studies.
+sensitivity:
+  battery_degradation_eur_per_mwh: [10.0, 20.0]   # base 5
+  battery_cost_per_leg_eur_mwh: [1.0, 2.0]        # base 0.35 (fee + haircut)
+  strategy_b_slippage_eur_mwh: [3.0, 5.0]         # base 1
+
 report:
   worst_days: 10
