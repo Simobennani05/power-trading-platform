@@ -92,7 +92,7 @@ checker (`optimization/checker.py`). It checks power ratings, simultaneous use,
 state-of-charge limits, the daily cycle cap and energy consistency. A violation
 stops the run.
 
-In the 15-minute regime there is no Phase 3 model yet. Forecast modes there use
+In the 15-minute regime there is no 15-minute price model yet. Forecast modes there use
 the previous day's price at the same local time, which is public at D-2 13:00.
 
 ## Outputs
@@ -114,4 +114,5 @@ the day-ahead forecasts, runs the study and prints every table.
 * ID-AEP is downloaded from 2023-01-01. The Netztransparenz API returned HTTP 400
   for a 2018 month, and the exact start of its history was not determined.
 * Risk metrics (VaR, drawdown, Sharpe and others) and the unified backtest
-  engine come in Phase 5.
+  engine are described in [BACKTEST.md](BACKTEST.md); results on real data
+  are in [RESULTS.md](RESULTS.md).

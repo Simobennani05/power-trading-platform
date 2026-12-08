@@ -74,6 +74,19 @@ def test_validation_flags_gaps_bounds_and_flatlines(cfg: PlatformConfig, tmp_pat
     assert json.loads(json_path.read_text())["status"] == "warning"
     assert csv_path.exists()
 
+    # A later build of one series (as with ``--series id_aep``) keeps the others.
+    later_start, later_end = delivery_day_bounds_utc(dt.date(2024, 11, 1), dt.date(2024, 11, 2))
+    ok = check_series(
+        "load", flat.iloc[:24].add(np.arange(24.0)), cfg.series["load"], cfg.market, 60, "smard"
+    )
+    new_report("hour", later_start, later_end, [ok]).write(tmp_path)
+    merged = pd.read_csv(csv_path).set_index("key")
+    assert list(merged.index) == ["price_da", "load"]
+    assert merged.loc["load", "status"] == "ok"  # replaced by the later check
+    assert merged.loc["price_da", "status"] == "warning"  # kept from the first build
+    assert merged.loc["load", "window_start_utc"] == str(later_start)
+    assert json.loads(json_path.read_text())["status"] == "warning"
+
 
 def test_solar_zero_nights_are_not_flatlines(cfg: PlatformConfig) -> None:
     start, end = delivery_day_bounds_utc(dt.date(2024, 12, 1), dt.date(2024, 12, 3))

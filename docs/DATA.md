@@ -63,6 +63,8 @@ analysis treats a post-2025 hourly average as a tradeable hourly price.
 * `reports/data_quality/quality_{quarterhour,hour}.{json,csv}` list coverage,
   longest gap, incomplete delivery days, out-of-range values (price envelope
   -500 to 5000 EUR/MWh) and flat lines of 24 h or more for every series.
+  A build of some series only (for example `--series id_aep`) replaces those
+  rows and keeps the others; each row records the window it was checked over.
 
 ## Fallback
 
