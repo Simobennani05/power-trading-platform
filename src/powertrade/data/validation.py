@@ -160,13 +160,44 @@ class QualityReport:
         return pd.DataFrame(rows).set_index("key")
 
     def write(self, directory: Path) -> tuple[Path, Path]:
-        """Write ``quality_<resolution>.json`` and ``.csv``; return both paths."""
+        """Write ``quality_<resolution>.json`` and ``.csv``; return both paths.
+
+        A build of some series only (for example ``--series id_aep``) replaces
+        those series' rows and keeps the rows of the other series from earlier
+        builds. Each row carries the window it was checked over.
+        """
         directory.mkdir(parents=True, exist_ok=True)
         json_path = directory / f"quality_{self.resolution}.json"
         csv_path = directory / f"quality_{self.resolution}.csv"
-        payload = {**asdict(self), "status": self.status}
+        rows = {
+            s.key: {
+                **asdict(s),
+                "window_start_utc": self.window_start_utc,
+                "window_end_utc": self.window_end_utc,
+                "checked_utc": self.created_utc,
+            }
+            for s in self.series
+        }
+        if json_path.exists():
+            try:
+                earlier = json.loads(json_path.read_text(encoding="utf-8")).get("series", [])
+            except (json.JSONDecodeError, AttributeError):
+                earlier = []
+            kept = {r["key"]: r for r in earlier if isinstance(r, dict) and "key" in r}
+            rows = {**{k: v for k, v in kept.items() if k not in rows}, **rows}
+        merged = list(rows.values())
+        statuses = {r.get("status", "ok") for r in merged}
+        status = "error" if "error" in statuses else "warning" if "warning" in statuses else "ok"
+        payload = {
+            "resolution": self.resolution,
+            "created_utc": self.created_utc,
+            "status": status,
+            "series": merged,
+        }
         json_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
-        self.to_frame().to_csv(csv_path)
+        frame = pd.DataFrame(merged)
+        frame["issues"] = frame["issues"].map(lambda v: "; ".join(v) if isinstance(v, list) else v)
+        frame.set_index("key").to_csv(csv_path)
         return json_path, csv_path
 
 

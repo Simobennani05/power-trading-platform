@@ -31,7 +31,7 @@ LABELS = {
 }
 
 COMMANDS = {
-    "data": "powertrade-data build",
+    "data": "powertrade-data",
     "forecast": "powertrade-forecast",
     "trading": "powertrade-trading",
     "backtest": "powertrade-backtest",
