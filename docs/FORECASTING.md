@@ -37,6 +37,12 @@ Notes:
 
 * The DA price for day D-1 is published at D-2 13:00, so at D-1 12:00 the
   whole price curve of D-1 is known. Lags `price_d1_*` are therefore legal.
+* Lags are looked up by local day and local hour. The 23-hour spring day has
+  no 02:00, so a lag that points at it takes 03:00 of the same source day (the
+  first hour after the clock change; same publication time, so no look-ahead).
+  The same rule applies to quarter-hour slots and to the previous-day price
+  signal. Without it, the 02:00 row of the four days after each spring change
+  had no lag and the whole day was skipped by the strategies.
 * `day_ahead_res_sensitivity` is **not tradeable as specified**. Its columns are
   marked `assumed_available` and the run states this in `run.json`. It answers
   one question: how much would the wind and solar forecasts be worth?

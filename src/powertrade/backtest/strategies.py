@@ -23,6 +23,7 @@ from powertrade.backtest.market import (
     day_bounds,
     expected_intervals,
 )
+from powertrade.data.timeutils import previous_day_same_time
 from powertrade.optimization.battery import (
     BatteryParams,
     greedy_schedule,
@@ -117,6 +118,7 @@ class SpreadTrade(Strategy):
         min_train_days: int = 90,
         history_days: int = 400,
         perfect_foresight: bool = False,
+        exclude_outside: tuple[float, float] | None = None,
     ) -> None:
         if model not in {"seasonal_mean", "ridge", "actual"}:
             raise ValueError(f"unknown spread model {model!r}")
@@ -129,6 +131,10 @@ class SpreadTrade(Strategy):
         self.min_train_days = min_train_days
         self.history_days = history_days
         self.perfect_foresight = perfect_foresight
+        # Sensitivity only: settle nothing in quarter-hours whose day-ahead price
+        # or ID-AEP lies outside this envelope (the values the validation flags).
+        # This uses settlement prices, so such a run is not tradeable.
+        self.exclude_outside = exclude_outside
         self._fitted: dict[tuple[int, int], Any] = {}
 
     def reset(self) -> None:
@@ -206,6 +212,11 @@ class SpreadTrade(Strategy):
         if len(idq) != len(da):
             raise Skip("realised ID-AEP incomplete")
         pos = decision.positions["position_mw"].reindex(da.index).fillna(0.0)
+        if self.exclude_outside is not None:
+            lo, hi = self.exclude_outside
+            idv = idq.reindex(da.index)
+            flagged = (da < lo) | (da > hi) | (idv < lo) | (idv > hi)
+            pos = pos.where(~flagged, 0.0)
         energy = pos * 0.25  # MWh per quarter-hour, + = long DA / short ID
         volume = float(energy.abs().sum())
         round_trip = self.costs.per_leg + self.costs.intraday_leg
@@ -217,7 +228,13 @@ class SpreadTrade(Strategy):
 class BatteryDispatch(Strategy):
     """Battery arbitrage on the day-ahead market (modes as in ``optimization.dispatch``)."""
 
-    MODES = ("perfect_foresight", "forecast_daily", "rolling_horizon", "greedy")
+    MODES = (
+        "perfect_foresight",
+        "perfect_foresight_rolling",
+        "forecast_daily",
+        "rolling_horizon",
+        "greedy",
+    )
 
     def __init__(
         self,
@@ -236,7 +253,10 @@ class BatteryDispatch(Strategy):
         self.signal = signal  # a forecast name, "naive_d1", or the price itself for PF
         self.price = price
         self.minutes = minutes
-        self.perfect_foresight = mode == "perfect_foresight"
+        # perfect_foresight resets to the target state of charge every night, like
+        # forecast_daily. perfect_foresight_rolling runs the rolling-horizon rule on
+        # realised prices (day D+1 included), so it bounds rolling_horizon.
+        self.perfect_foresight = mode.startswith("perfect_foresight")
         self.energy = params.energy_mwh * params.soc_target
 
     def reset(self) -> None:
@@ -249,11 +269,7 @@ class BatteryDispatch(Strategy):
             prev_start, prev_end = day_bounds(day - dt.timedelta(days=1), view.tz)
             prev = view.get(self.price, prev_start, prev_end)
             target = pd.date_range(start, end, freq=f"{self.minutes}min", inclusive="left")
-            wall_prev = pd.DatetimeIndex(prev.index).tz_convert(view.tz).tz_localize(None)
-            by_wall = pd.Series(prev.to_numpy(), index=wall_prev)
-            by_wall = by_wall[~by_wall.index.duplicated()]
-            wall_target = target.tz_convert(view.tz).tz_localize(None) - pd.Timedelta(days=1)
-            fc = pd.Series(by_wall.reindex(wall_target).to_numpy(), index=target)
+            fc = previous_day_same_time(prev, target, view.tz)
         else:
             fc = view.get(self.signal, start, end)
         if len(fc) != n or fc.isna().any():
@@ -274,12 +290,20 @@ class BatteryDispatch(Strategy):
             step = idx[1] - idx[0]
             nxt_start, nxt_end = day_bounds(day + dt.timedelta(days=1), view.tz)
             nxt = pd.date_range(nxt_start, nxt_end, freq=step, inclusive="left")
-            local = idx.tz_convert(view.tz)
-            profile = pd.Series(fc.to_numpy(), index=local.hour * 60 + local.minute)
-            profile = profile.groupby(level=0).mean()
-            nl = nxt.tz_convert(view.tz)
-            proxy = profile.reindex(nl.hour * 60 + nl.minute).ffill().bfill().to_numpy()
-            window = pd.concat([fc, pd.Series(proxy, index=nxt)])
+            known_next = (
+                view.get(self.price, nxt_start, nxt_end).reindex(nxt)
+                if self.mode == "perfect_foresight_rolling"
+                else None
+            )
+            if known_next is not None and not known_next.isna().any():
+                next_values = known_next.to_numpy()
+            else:
+                local = idx.tz_convert(view.tz)
+                profile = pd.Series(fc.to_numpy(), index=local.hour * 60 + local.minute)
+                profile = profile.groupby(level=0).mean()
+                nl = nxt.tz_convert(view.tz)
+                next_values = profile.reindex(nl.hour * 60 + nl.minute).ffill().bfill().to_numpy()
+            window = pd.concat([fc, pd.Series(next_values, index=nxt)])
             value = float(fc.mean()) * p.eta_discharge
             sched = solve_dispatch(
                 window, p, start_energy, terminal_value_eur_per_mwh=value, tz=view.tz

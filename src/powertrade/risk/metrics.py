@@ -7,6 +7,7 @@ Conventions:
   when the denominator is zero, never infinite.
 * VaR and Expected Shortfall are historical, on daily P&L, reported as positive
   losses in EUR.
+* ``pnl_ex_worst5_eur`` is the total P&L without the five worst days.
 * Maximum drawdown is in EUR on cumulative P&L. Calmar = annualised P&L / max
   drawdown.
 * Percentage returns are reported only when a capital base (EUR) is given,
@@ -73,6 +74,8 @@ def risk_metrics(pnl: pd.Series, capital_eur: float | None = None) -> dict[str, 
     out = {
         "days": float(n),
         "total_pnl_eur": float(pnl.sum()),
+        # Total without the five worst days: shows how much a result rests on its tail.
+        "pnl_ex_worst5_eur": float(pnl.sum() - pnl.nsmallest(5).sum()) if n > 5 else float("nan"),
         "mean_daily_pnl_eur": mean,
         "std_daily_pnl_eur": std,
         "annualised_pnl_eur": annual,

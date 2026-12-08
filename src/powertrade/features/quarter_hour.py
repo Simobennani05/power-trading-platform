@@ -33,6 +33,9 @@ from powertrade.features.feature_engineering import (
     _shift_days,
     assert_no_leakage,
 )
+from powertrade.features.feature_engineering import (
+    _lookup as _hour_lookup,
+)
 
 SLOTS_PER_DAY = 96
 
@@ -71,10 +74,11 @@ def _slot_matrix(values: pd.Series, days: pd.Index, slots: np.ndarray) -> pd.Dat
     return mat.reindex(columns=range(SLOTS_PER_DAY))
 
 
-def _lookup(matrix: pd.DataFrame, days: pd.Index, cols: np.ndarray) -> np.ndarray:
-    stacked = matrix.stack(future_stack=True)
-    keys = pd.MultiIndex.from_arrays([days, cols])
-    return stacked.reindex(keys).to_numpy(dtype="float64")
+def _lookup(
+    matrix: pd.DataFrame, days: pd.Index, cols: np.ndarray, tz: str | None = None, per_hour: int = 4
+) -> np.ndarray:
+    """Day x slot lookup; see :func:`feature_engineering._lookup` for the spring DST gap."""
+    return _hour_lookup(matrix, days, cols, tz, per_hour)
 
 
 def _within_day_gradient(matrix: pd.DataFrame) -> pd.DataFrame:
@@ -122,11 +126,11 @@ def build_shape_table(
     dmat = _slot_matrix(dev, days, slots)
     for k in (1, 2, 7):
         src = _shift_days(days, k)
-        add(f"dev_d{k}_same_slot", _lookup(dmat, src, slots), PRICE, _day_end_ts(src, tz))
+        add(f"dev_d{k}_same_slot", _lookup(dmat, src, slots, tz), PRICE, _day_end_ts(src, tz))
     d1 = _shift_days(days, 1)
     d1_end = _day_end_ts(d1, tz)
     mean7 = dmat.rolling(7, min_periods=5).mean()  # day x = mean over x-6..x
-    add("dev_7d_mean_same_slot", _lookup(mean7, d1, slots), PRICE, d1_end)
+    add("dev_7d_mean_same_slot", _lookup(mean7, d1, slots, tz), PRICE, d1_end)
 
     # Ramp of the hourly price around this hour on D-1: the shape inside an
     # hour follows the direction the price moves through it.
@@ -134,8 +138,8 @@ def build_shape_table(
     hmean = hourly_mean(price)
     hmat = _slot_matrix(hmean, days, slots).T.groupby(np.arange(SLOTS_PER_DAY) // 4).mean().T
     hramp = _within_day_gradient(hmat)
-    add("price_d1_hour_ramp", _lookup(hramp, d1, hours), PRICE, d1_end)
-    add("price_d1_hour_level", _lookup(hmat, d1, hours), PRICE, d1_end)
+    add("price_d1_hour_ramp", _lookup(hramp, d1, hours, tz, 1), PRICE, d1_end)
+    add("price_d1_hour_level", _lookup(hmat, d1, hours, tz, 1), PRICE, d1_end)
 
     if "load_forecast" in qh:
         lf = qh["load_forecast"]
@@ -152,7 +156,12 @@ def build_shape_table(
     if "residual_load" in qh:
         rdev = _slot_matrix(deviation_from_hour(qh["residual_load"]), days, slots)
         d2 = _shift_days(days, 2)
-        add("residual_load_d2_dev", _lookup(rdev, d2, slots), "residual_load", _day_end_ts(d2, tz))
+        add(
+            "residual_load_d2_dev",
+            _lookup(rdev, d2, slots, tz),
+            "residual_load",
+            _day_end_ts(d2, tz),
+        )
 
     origin = pd.Series([day_ahead_decision_time(d, tz) for d in days], index=idx, name="origin_utc")
     table = FeatureTable(

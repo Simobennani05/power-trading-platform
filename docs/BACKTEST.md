@@ -24,7 +24,26 @@ Days with missing inputs or missing realised prices are skipped and listed in
 `skipped_days.csv`, never filled.
 
 Perfect-foresight strategies run on the same engine with a view at the end of
-time. Every report row labels them `perfect_foresight` (not tradeable).
+time. Every report row labels them `perfect_foresight` (not tradeable). The
+battery has two: `perfect_foresight` returns to its start state of charge every
+night and bounds the daily modes; `perfect_foresight_rolling` runs the
+rolling-horizon rule on realised prices and bounds `rolling_horizon`, which may
+carry energy across days. The same-day comparison names the bound used for
+each share in its `bound` column.
+
+Every study ends on the last local day on which every interval has a value
+(`powertrade.data.timeutils.last_complete_day`), so a partly published day is
+never traded.
+
+### Strategy B sensitivity
+
+ID-AEP contains quarter-hours far outside the day-ahead price envelope
+(validation flags values below -500 or above 5,000 EUR/MWh). Family
+`B_sensitivity` reruns Strategy B with no position in those quarter-hours.
+It decides which quarter-hours to drop from settlement prices, so it is
+labelled `sensitivity`, not tradeable: it shows how much of the result rests
+on those prints. Every row also reports `pnl_ex_worst5_eur`, the total without
+the five worst days.
 
 ### Look-ahead protection
 
@@ -44,9 +63,10 @@ reproduce the Phase 4 study functions exactly (unit test).
 
 | Family | Strategies |
 |---|---|
-| Benchmark | do nothing; battery charge-cheapest / discharge-dearest heuristic; perfect foresight |
+| Benchmark | do nothing; battery charge-cheapest / discharge-dearest heuristic; perfect foresight (daily and rolling) |
 | A | shape trade on XGBoost, expert ARX and seasonal-naive forecasts |
 | B | DA vs ID-AEP spread, seasonal mean and monthly ridge |
+| B_sensitivity | the same, with no position in quarter-hours outside the price envelope (not tradeable) |
 | Battery | daily and rolling-horizon MILP on forecasts; 15-minute regime on the previous day's prices |
 
 Parameters and costs are in `config/trading.yaml`. Periods and the battery

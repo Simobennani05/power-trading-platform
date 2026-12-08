@@ -31,6 +31,7 @@ import pandas as pd
 
 from powertrade.config.models import PlatformConfig
 from powertrade.data.availability import day_ahead_decision_time, publication_times
+from powertrade.data.timeutils import spring_gap_hours
 from powertrade.features.calendar import calendar_features
 
 logger = logging.getLogger(__name__)
@@ -141,10 +142,37 @@ def _daily_hour_matrix(series: pd.Series, tz: str) -> pd.DataFrame:
     return frame.pivot_table(index="day", columns="hour", values="v", aggfunc="mean")
 
 
-def _lookup(matrix: pd.DataFrame, days: pd.Index, hours: np.ndarray) -> np.ndarray:
+def _lookup(
+    matrix: pd.DataFrame,
+    days: pd.Index,
+    cols: np.ndarray,
+    tz: str | None = None,
+    per_hour: int = 1,
+) -> np.ndarray:
+    """Values of ``matrix`` at (day, column); columns are local hours x ``per_hour``.
+
+    With ``tz`` given, a column that does not exist on its source day because
+    the clocks went forward (local 02:00 on the 23-hour day) takes the value of
+    the same position in the first hour after the gap. That value belongs to
+    the same, already published source day, so no information is added; without
+    it the target row would be dropped on the four days after every change.
+    """
     stacked = matrix.stack(future_stack=True)
-    keys = pd.MultiIndex.from_arrays([days, hours])
-    return stacked.reindex(keys).to_numpy(dtype="float64")
+    cols = np.asarray(cols)
+    keys0 = pd.MultiIndex.from_arrays([days, cols])
+    out = stacked.reindex(keys0).to_numpy(dtype="float64", copy=True)
+    if tz is None:
+        return out
+    gaps = spring_gap_hours(pd.Index(days).unique(), tz)
+    if not gaps:
+        return out
+    gap_hour = np.array([gaps.get(d, -1) for d in days])
+    fix = np.isnan(out) & (cols // per_hour == gap_hour)
+    if fix.any():
+        alt_cols = (gap_hour + 1) * per_hour + cols % per_hour
+        keys = pd.MultiIndex.from_arrays([pd.Index(days)[fix], alt_cols[fix]])
+        out[fix] = stacked.reindex(keys).to_numpy(dtype="float64")
+    return out
 
 
 def _shift_days(days: pd.Index, k: int) -> pd.Index:
@@ -192,7 +220,7 @@ def build_day_ahead_table(
         src_days = _shift_days(days, k)
         add(
             f"price_d{k}_same_hour",
-            _lookup(pmat, src_days, hours),
+            _lookup(pmat, src_days, hours, tz),
             PRICE,
             _day_end_ts(src_days, tz),
         )
@@ -214,7 +242,7 @@ def build_day_ahead_table(
         lf_mat = _daily_hour_matrix(lf, tz)
         add(
             "load_forecast_change_d7",
-            lf.to_numpy() - _lookup(lf_mat, _shift_days(days, 7), hours),
+            lf.to_numpy() - _lookup(lf_mat, _shift_days(days, 7), hours, tz),
             "load_forecast",
             pd.Series(idx),
         )
@@ -223,7 +251,7 @@ def build_day_ahead_table(
         d2 = _shift_days(days, 2)
         add(
             "residual_load_d2_same_hour",
-            _lookup(rmat, d2, hours),
+            _lookup(rmat, d2, hours, tz),
             "residual_load",
             _day_end_ts(d2, tz),
         )

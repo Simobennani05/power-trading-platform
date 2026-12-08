@@ -82,7 +82,8 @@ through losses when prices are negative.
 
 | Mode | Decides on | Notes |
 |---|---|---|
-| `perfect_foresight` | realised prices | upper bound; state of charge returns to target each day |
+| `perfect_foresight` | realised prices | bound for the daily modes; state of charge returns to target each day |
+| `perfect_foresight_rolling` | realised prices, 48-hour window | bound for `rolling_horizon`: the same rolling rule, with the realised prices of D and D+1 (backtest engine only) |
 | `forecast_daily` | D-1 12:00 forecast | state of charge returns to target each day |
 | `rolling_horizon` | forecast, 48-hour window | commits day D only and carries the real state of charge; D+1 uses the day-D forecast profile (assumption); leftover energy valued at mean forecast × discharge efficiency |
 | `greedy` | forecast | charge the cheapest, discharge the dearest slots; clipped to state-of-charge limits |

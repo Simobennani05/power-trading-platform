@@ -185,3 +185,49 @@ def test_common_day_comparison_uses_shared_days_only() -> None:
     assert (out["common_days"] == 2).all()
     assert out.loc["naive", "total_pnl_eur"] == 8.0
     assert out.loc["model", "share_of_perfect_foresight"] == 11.0 / 20.0
+
+
+def test_rolling_bound_and_matching_shares(data) -> None:  # type: ignore[no-untyped-def]
+    *_, market = data
+    days = [dt.date(2025, 6, 1) + dt.timedelta(days=i) for i in range(10)]
+    bound = run_backtest(
+        BatteryDispatch("pf_roll", "perfect_foresight_rolling", BAT, "price_da_h"), market, days
+    )
+    roll = run_backtest(BatteryDispatch("roll", "rolling_horizon", BAT, "fc:xgboost"), market, days)
+    assert bound.perfect_foresight
+    assert bound.daily["pnl_eur"].sum() >= roll.daily["pnl_eur"].sum()
+
+    d = pd.to_datetime(["2026-01-01", "2026-01-02"])
+    rows = [
+        ("BESS_perfect_foresight_actual", "perfect_foresight", [10.0, 10.0]),
+        ("BESS_perfect_foresight_rolling_actual", "perfect_foresight", [12.0, 12.0]),
+        ("BESS_rolling_horizon_x", "tradeable", [9.0, 9.0]),
+        ("BESS_forecast_daily_x", "tradeable", [8.0, 8.0]),
+    ]
+    daily = pd.concat(
+        pd.DataFrame({"day": d, "pnl_eur": v, "strategy": s, "label": lab}) for s, lab, v in rows
+    ).assign(study="main", family="battery")
+    out = common_day_comparison(daily).set_index("strategy")
+    assert out.loc["BESS_rolling_horizon_x", "share_of_perfect_foresight"] == 18.0 / 24.0
+    assert out.loc["BESS_forecast_daily_x", "share_of_perfect_foresight"] == 16.0 / 20.0
+    late = common_day_comparison(daily, dt.date(2026, 1, 2), "_test")
+    assert set(late["common_days"]) == {1} and set(late["study"]) == {"main_test"}
+
+
+def test_spread_sensitivity_drops_flagged_quarter_hours(data) -> None:  # type: ignore[no-untyped-def]
+    hourly, qh, preds, _ = data
+    qh = qh.copy()
+    day = dt.date(2025, 8, 3)
+    local = pd.DatetimeIndex(qh.index).tz_convert(TZ)
+    spike = (local.date == day) & (local.hour == 18)
+    qh.loc[spike, "id_aep"] = -4000.0
+    from powertrade.config import load_config  # noqa: PLC0415
+
+    market = build_market(load_config(), hourly, qh, preds)
+    b = SpreadTradeParams(threshold_eur_mwh=-1e9, position_mw=10.0)  # always trade
+    raw = SpreadTrade("raw", "seasonal_mean", b, COSTS, QH_START)
+    clean = SpreadTrade("clean", "seasonal_mean", b, COSTS, QH_START, exclude_outside=(-500, 5000))
+    r = run_backtest(raw, market, [day]).daily
+    c = run_backtest(clean, market, [day]).daily
+    assert c["volume_mwh"].iloc[0] == r["volume_mwh"].iloc[0] - 4 * 2.5
+    assert abs(c["pnl_eur"].iloc[0] - r["pnl_eur"].iloc[0]) > 1000
